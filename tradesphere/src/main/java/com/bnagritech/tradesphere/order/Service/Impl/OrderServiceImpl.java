@@ -446,7 +446,6 @@ public class OrderServiceImpl implements OrderService {
 
     // =====================================================================
     // Offline sync
-    // =====================================================================
 
     @Override
     public SyncOrdersResponse syncOrders(SyncOrdersRequest request, User currentUser) {
