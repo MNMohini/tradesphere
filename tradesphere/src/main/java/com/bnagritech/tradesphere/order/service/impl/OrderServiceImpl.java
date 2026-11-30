@@ -1,4 +1,4 @@
-package com.bnagritech.tradesphere.order.Service.Impl;
+package com.bnagritech.tradesphere.order.service.impl;
 
 import com.bnagritech.tradesphere.common.enums.*;
 import com.bnagritech.tradesphere.order.dto.CreateOrderRequest;
@@ -164,7 +164,7 @@ public class OrderServiceImpl implements OrderService {
             order.getPayment().setPaymentStatus(derivePaymentStatus(paid, basket.grandTotal()));
         }
 
-        order.setUpdatedBy(currentUser.getId());
+        order.setUpdatedBy(currentUser.getUsername());
         return toResponse(orderRepository.save(order));
     }
 
@@ -393,7 +393,7 @@ public class OrderServiceImpl implements OrderService {
         List<Order> page = orderRepository.search(
                 teamOrderQuery.filter(),
                 PageRequest.of(request.getPage(), request.getSize(),
-                        Sort.by(Sort.Direction.DESC, "orderDate")));
+                        Sort.by(Sort.Direction.DESC, "orderDate", "id")));
 
         List<User> knownUsers = teamOrderQuery.tree() == null
                 ? List.of(currentUser)
@@ -424,7 +424,7 @@ public class OrderServiceImpl implements OrderService {
             batch = orderRepository.search(
                     teamOrderQuery.filter(),
                     PageRequest.of(batchNumber++, EXPORT_PAGE_SIZE,
-                            Sort.by(Sort.Direction.DESC, "orderDate")));
+                            Sort.by(Sort.Direction.DESC, "orderDate", "id")));
             for (OrderSummaryResponse order : toSummaries(batch, knownUsers)) {
                 csv.append(csvCell(order.getOrderNumber())).append(',')
                         .append(csvCell(order.getCreatedByName())).append(',')
@@ -1146,10 +1146,6 @@ public class OrderServiceImpl implements OrderService {
 
     private BigDecimal money(BigDecimal value) {
         return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    private String displayName(User user) {
-        return user.getUsername();
     }
 
     private String firstNonBlank(String a, String b) {

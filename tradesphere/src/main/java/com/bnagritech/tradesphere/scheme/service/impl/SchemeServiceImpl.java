@@ -1,15 +1,11 @@
 package com.bnagritech.tradesphere.scheme.service.impl;
 
-import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
-import com.bnagritech.tradesphere.product.model.Product;
-import com.bnagritech.tradesphere.product.repository.ProductRepository;
 import com.bnagritech.tradesphere.scheme.dto.SchemeRequest;
 import com.bnagritech.tradesphere.scheme.dto.SchemeResponse;
 import com.bnagritech.tradesphere.common.enums.SchemeStatus;
 import com.bnagritech.tradesphere.scheme.model.Scheme;
 import com.bnagritech.tradesphere.scheme.repository.SchemeRepository;
 import com.bnagritech.tradesphere.scheme.service.SchemeService;
-import com.bnagritech.tradesphere.territory.model.Territory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -17,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 
@@ -24,8 +21,11 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class SchemeServiceImpl implements SchemeService {
 
+    // Same business time zone as the order module, so "active today" agrees across modules
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+
     private final SchemeRepository schemeRepository;
-    private final ProductRepository productRepository;
+
     @Override
     public SchemeResponse createScheme(
             SchemeRequest request,
@@ -70,7 +70,7 @@ public class SchemeServiceImpl implements SchemeService {
     public SchemeResponse updateScheme(
             String schemeId,
             SchemeRequest request,
-            String currentUserId) {
+            String currentUserName) {
 
         Scheme scheme = getScheme(schemeId);
 
@@ -101,7 +101,7 @@ public class SchemeServiceImpl implements SchemeService {
         scheme.setStatus(request.getStatus());
 
         scheme.setUpdatedAt(Instant.now());
-        scheme.setUpdatedBy(currentUserId);
+        scheme.setUpdatedBy(currentUserName);
 
         return toResponse(
                 schemeRepository.save(scheme)
@@ -136,7 +136,7 @@ public class SchemeServiceImpl implements SchemeService {
     @Override
     public List<SchemeResponse> getActiveSchemes() {
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(IST);
 
         return schemeRepository
                 .findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
