@@ -16,7 +16,10 @@ import java.math.BigDecimal;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-public class LeadItemRequest {
+public class
+
+
+LeadItemRequest {
 
     @NotBlank(message = "skuCode is required")
     private String skuCode;

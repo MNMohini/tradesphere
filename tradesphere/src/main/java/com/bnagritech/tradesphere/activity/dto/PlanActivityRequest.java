@@ -54,9 +54,6 @@ public class PlanActivityRequest {
     @Size(max = 150)
     private String promotionName;
 
-    @Size(max = 150)
-    private String campaignName;
-
     @Size(max = 1000)
     private String description;
 }

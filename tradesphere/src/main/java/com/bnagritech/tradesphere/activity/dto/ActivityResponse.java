@@ -1,6 +1,5 @@
 package com.bnagritech.tradesphere.activity.dto;
 
-import com.bnagritech.tradesphere.activity.model.ActivityMaterial;
 import com.bnagritech.tradesphere.activity.model.ActivityProduct;
 import com.bnagritech.tradesphere.common.enums.ActivityStatus;
 import com.bnagritech.tradesphere.common.enums.ActivityType;
@@ -41,9 +40,6 @@ public class ActivityResponse {
     private String outletName;
     private String territoryId;
     private String beatId;
-    private String visitId;
-
-    private String userId;
     private String userName;
     private UserRole userRole;
 
@@ -62,11 +58,10 @@ public class ActivityResponse {
     private String description;
 
     private List<ActivityProduct> products;
-    private List<ActivityMaterial> materials;
 
     // ImageKit photos: url and thumbnailUrl open directly
-    private List<MediaRef> beforePhotos;
-    private List<MediaRef> afterPhotos;
+
+    private List<MediaRef> photos;
 
     // Orders and sales during the activity (details: GET /api/activities/{id}/leads)
     private int leadCount;

@@ -31,7 +31,6 @@ public class LeadResponse {
     private PaymentMode paymentMode;
     private String remarks;
     private LocalDate followUpDate;
-    private String userId;
     private String userName;
     private Instant recordedAt;
 }

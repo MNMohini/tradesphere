@@ -15,7 +15,7 @@ import java.util.List;
  * fromDay / toDay: inclusive, ISO text such as "2026-11-02".
  */
 public record ActivityFilter(
-        String viewerUserId,
+        String viewerUserName,
         String userId,
         String outletCode,
         ActivityType type,

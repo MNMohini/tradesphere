@@ -27,7 +27,6 @@ public class ActivitySummaryResponse {
     private String venueName;
     private String outletCode;
     private String outletName;
-    private String userId;
     private String userName;
     private LocalDate activityDay;
     private Instant performedAt;

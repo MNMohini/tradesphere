@@ -12,7 +12,8 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class BeatsRequest {
+public class
+BeatsRequest {
 
     private String beatId;
     private String territoryId;

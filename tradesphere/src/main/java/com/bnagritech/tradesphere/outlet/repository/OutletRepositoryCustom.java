@@ -18,4 +18,6 @@ public interface OutletRepositoryCustom {
      */
     List<OutletDistance> findNearby(GeoJsonPoint center, double radiusMeters, int limit,
                                     Collection<OutletStatus> statuses);
+
+
 }

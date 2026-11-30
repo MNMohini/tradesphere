@@ -58,9 +58,6 @@ public class CreateActivityRequest {
     @Size(max = 300)
     private String venueAddress;
 
-    // The visit during which the work was done (optional, unless the company requires it)
-    private String visitId;
-
     // When it was done, on the phone's clock. If missing, the server time is used.
     private Instant performedAt;
 
@@ -83,9 +80,6 @@ public class CreateActivityRequest {
     @Size(max = 150)
     private String promotionName;
 
-    @Size(max = 150)
-    private String campaignName;
-
     @Size(max = 1000)
     private String description;
 
@@ -93,16 +87,8 @@ public class CreateActivityRequest {
     @Size(max = 50, message = "At most 50 products")
     private List<ActivityProductRequest> products;
 
-    @Valid
-    @Size(max = 20, message = "At most 20 materials")
-    private List<ActivityMaterialRequest> materials;
-
-    // ImageKit fileIds (folder VISIT_IMAGES)
-    @Size(max = 10, message = "At most 10 before photos")
-    private List<@NotBlank String> beforePhotoFileIds;
-
     // The proof of the work: at least one photo taken after the work
-    @NotEmpty(message = "At least one after photo is required")
-    @Size(max = 10, message = "At most 10 after photos")
-    private List<@NotBlank String> afterPhotoFileIds;
+    @NotEmpty(message = "At least one photo is required")
+    @Size(max = 10, message = "At most 10 photos")
+    private List<@NotBlank String> photoFileIds;
 }

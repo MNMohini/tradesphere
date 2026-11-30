@@ -70,15 +70,12 @@ public class Activity {
     private String venueName;            // e.g. "Phoenix Mall"; for an outlet, the outlet name
     private String venueAddress;
     private GeoJsonPoint venueLocation;  // the place itself (outlet location, planned spot, or where it was started)
-    private String outletId;             // only for venueType OUTLET
     private String outletCode;           // copies taken at the time
     private String outletName;
-    private String territoryId;          // the outlet's cluster
+    private String territoryId;
     private String beatId;
-    private String visitId;              // the visit during which the work was done (optional)
 
     // ---- Who ----
-    private String userId;
     private String userName;
     private UserRole userRole;           // PROMOTER or SALES_REPRESENTATIVE
     private List<String> userPath;       // the person's ancestors, so their managers can see and verify it
@@ -99,20 +96,14 @@ public class Activity {
     // ---- What was done ----
     private DisplayType displayType;     // needed for PRODUCT_DISPLAY_SETUP
     private String promotionName;        // needed for PROMOTIONAL_SETUP
-    private String campaignName;         // needed for FESTIVAL_CAMPAIGN
     private String description;
 
     @Builder.Default
     private List<ActivityProduct> products = new ArrayList<>();
 
-    @Builder.Default
-    private List<ActivityMaterial> materials = new ArrayList<>();
 
-    // ---- Photos: uploaded to ImageKit (folder VisitImages); fileId, url and thumbnail are stored ----
     @Builder.Default
-    private List<MediaRef> beforePhotos = new ArrayList<>();
-    @Builder.Default
-    private List<MediaRef> afterPhotos = new ArrayList<>();
+    private List<MediaRef> activityPhotos = new ArrayList<>();
 
     // ---- Orders and sales during the activity (details in activity_leads) ----
     private int leadCount;               // customers recorded

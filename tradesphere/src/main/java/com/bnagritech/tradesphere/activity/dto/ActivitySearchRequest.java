@@ -28,8 +28,8 @@ public class ActivitySearchRequest {
 
     // true = only my own activities
     private Boolean mine;
-    private String userId;
-    private String outletId;
+    private String userName;
+    private String outletCode;
     private ActivityType type;
     private ActivityStatus status;      // e.g. PLANNED for "my plan", SUBMITTED for "to review"
     private VenueType venueType;        // e.g. TRADE_FAIR

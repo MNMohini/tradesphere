@@ -3,6 +3,7 @@ package com.bnagritech.tradesphere.outlet.service.impl;
 import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
+import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
 import com.bnagritech.tradesphere.common.util.SequenceGenerator;
 import com.bnagritech.tradesphere.outlet.dto.CreateOutletRequest;
 import com.bnagritech.tradesphere.outlet.dto.NearByOutletRequest;
@@ -21,7 +22,6 @@ import com.bnagritech.tradesphere.outlet.repository.OutletDistance;
 import com.bnagritech.tradesphere.outlet.repository.OutletFilter;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.outlet.service.OutletService;
-import com.bnagritech.tradesphere.product.model.Product;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -351,6 +351,36 @@ public class OutletServiceImpl implements OutletService {
                 .toList();
     }
 
+    @Override
+    public List<OutletAddress> searchByCity(String city) {
+        List<Outlet> outlets = outletRepository.findByAddressCityIgnoreCase(city);
+        if (outlets.isEmpty()){
+            throw new ResourceNotFoundException("No city is exists");
+        }
+
+        return outlets
+                .stream()
+                .map(Outlet::getAddress)
+                .filter(address -> address != null)
+                .map(this::toAddress)
+                .toList();
+    }
+
+    @Override
+    public List<OutletAddress> searchByState(String state) {
+        List<Outlet> outlets = outletRepository.findByAddressStateIgnoreCase(state);
+        if (outlets.isEmpty()){
+            throw new ResourceNotFoundException("No state is exists");
+        }
+
+        return outlets
+                .stream()
+                .map(Outlet::getAddress)
+                .filter(address -> address != null)
+                .map(this::toAddress)
+                .toList();
+    }
+
     // =====================================================================
     // Rules and permissions
     // =====================================================================
@@ -480,6 +510,19 @@ public class OutletServiceImpl implements OutletService {
     }
 
     private OutletAddress toAddress(OutletAddressDto dto) {
+        return OutletAddress.builder()
+                .line1(dto.getLine1())
+                .line2(dto.getLine2())
+                .area(dto.getArea())
+                .city(dto.getCity())
+                .district(dto.getDistrict())
+                .state(dto.getState())
+                .pinCode(dto.getPinCode())
+                .landmark(dto.getLandmark())
+                .build();
+    }
+
+    private OutletAddress toAddress(OutletAddress dto) {
         return OutletAddress.builder()
                 .line1(dto.getLine1())
                 .line2(dto.getLine2())

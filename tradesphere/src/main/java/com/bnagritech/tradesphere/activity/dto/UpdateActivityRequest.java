@@ -27,25 +27,14 @@ public class UpdateActivityRequest {
     @Size(max = 150)
     private String promotionName;
 
-    @Size(max = 150)
-    private String campaignName;
-
     @Size(max = 1000)
     private String description;
 
     @Valid
-    @Size(max = 50, message = "At most 50 products")
+    @Size(max = 100, message = "At most 100 products")
     private List<ActivityProductRequest> products;
 
-    @Valid
-    @Size(max = 20, message = "At most 20 materials")
-    private List<ActivityMaterialRequest> materials;
-
-    // ImageKit fileIds (folder VISIT_IMAGES)
-    @Size(max = 10, message = "At most 10 before photos")
-    private List<@NotBlank String> beforePhotoFileIds;
-
     // If sent, it must contain at least one photo
-    @Size(max = 10, message = "At most 10 after photos")
-    private List<@NotBlank String> afterPhotoFileIds;
+    @Size(max = 10, message = "At most 10 photos")
+    private List<@NotBlank String> photoFileIds;
 }

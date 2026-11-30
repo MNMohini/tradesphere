@@ -28,9 +28,6 @@ public class CompleteActivityRequest {
     @Size(max = 150)
     private String promotionName;
 
-    @Size(max = 150)
-    private String campaignName;
-
     @Size(max = 1000)
     private String description;
 
@@ -38,17 +35,9 @@ public class CompleteActivityRequest {
     @Size(max = 50, message = "At most 50 products")
     private List<ActivityProductRequest> products;
 
-    @Valid
-    @Size(max = 20, message = "At most 20 materials")
-    private List<ActivityMaterialRequest> materials;
-
-    // ImageKit fileIds (folder VISIT_IMAGES)
-    @Size(max = 10, message = "At most 10 before photos")
-    private List<@NotBlank String> beforePhotoFileIds;
-
-    @NotEmpty(message = "At least one after photo is required")
+    @NotEmpty(message = "At least photo is required")
     @Size(max = 10, message = "At most 10 after photos")
-    private List<@NotBlank String> afterPhotoFileIds;
+    private List<@NotBlank String> photoFileIds;
 
     private Instant performedAt;    // phone time; server time if missing
 }

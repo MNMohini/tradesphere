@@ -21,10 +21,10 @@ public class ActivityRepositoryImpl implements ActivityRepositoryCustom {
         List<Criteria> conditions = new ArrayList<>();
 
         // Hierarchy visibility: own activities, or those of anyone below the viewer
-        if (f.viewerUserId() != null) {
+        if (f.viewerUserName() != null) {
             conditions.add(new Criteria().orOperator(
-                    Criteria.where("userId").is(f.viewerUserId()),
-                    Criteria.where("userPath").is(f.viewerUserId())));
+                    Criteria.where("userName").is(f.viewerUserName()),
+                    Criteria.where("userPath").is(f.viewerUserName())));
         }
         if (f.userId() != null) {
             conditions.add(Criteria.where("userId").is(f.userId()));

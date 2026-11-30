@@ -37,33 +37,30 @@ public interface ActivityService {
     ActivityResponse planActivity(PlanActivityRequest request, User currentUser);
 
     /** Starts a PLANNED activity at the venue; orders and sales can be recorded from now on. */
-    ActivityResponse startActivity(String activityId, StartActivityRequest request, User currentUser);
+    ActivityResponse startActivity(String activityNumber, StartActivityRequest request, User currentUser);
 
     /** Finishes an IN_PROGRESS activity with its photos and sends it to the manager. */
-    ActivityResponse completeActivity(String activityId, CompleteActivityRequest request, User currentUser);
+    ActivityResponse completeActivity(String activityNumber, CompleteActivityRequest request, User currentUser);
 
     /** Calls off a PLANNED or IN_PROGRESS activity (the owner or a manager above them). */
-    ActivityResponse cancelActivity(String activityId, CancelActivityRequest request, User currentUser);
+    ActivityResponse cancelActivity(String activityNumber, CancelActivityRequest request, User currentUser);
 
     /** Records customers met, with their orders and sales. */
-    List<LeadResponse> addLeads(String activityId, AddLeadsRequest request, User currentUser);
+    List<LeadResponse> addLeads(String activityNumber, AddLeadsRequest request, User currentUser);
 
     /** The customers, orders and sales of one activity. */
-    List<LeadResponse> getLeads(String activityId, User currentUser);
+    List<LeadResponse> getLeads(String activityNumber, User currentUser);
 
     /** The owner changes an activity that is SUBMITTED or REJECTED, within 24 hours. It becomes SUBMITTED again. */
-    ActivityResponse updateActivity(String activityId, UpdateActivityRequest request, User currentUser);
+    ActivityResponse updateActivity(String activityNumber, UpdateActivityRequest request, User currentUser);
 
     /** A manager above the owner accepts or refuses a SUBMITTED activity. */
-    ActivityResponse reviewActivity(String activityId, ReviewActivityRequest request, User currentUser);
+    ActivityResponse reviewActivity(String activityNumber, ReviewActivityRequest request, User currentUser);
 
-    ActivityResponse getActivityById(String activityId, User currentUser);
+    ActivityResponse getActivityById(String activityNumber, User currentUser);
 
     /** Activities the caller may see, narrowed by the filters. With no dates: the last 7 days. */
     List<ActivitySummaryResponse> searchActivities(ActivitySearchRequest request, User currentUser);
-
-    /** Everything recorded during one visit that the caller may see. */
-    List<ActivitySummaryResponse> getActivitiesByVisit(String visitId, User currentUser);
 
     /** Nightly job: PLANNED activities whose day has passed become MISSED. Returns how many. */
     int markMissedActivities();

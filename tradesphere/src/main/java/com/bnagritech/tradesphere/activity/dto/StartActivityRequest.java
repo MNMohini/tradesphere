@@ -30,8 +30,5 @@ public class StartActivityRequest {
     @DecimalMin("0.0")
     private Double accuracyMeters;
 
-    // The visit during which it is done (optional; outlet activities only)
-    private String visitId;
-
     private Instant startedAt;      // phone time; server time if missing
 }

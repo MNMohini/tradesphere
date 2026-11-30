@@ -64,8 +64,7 @@ public class ActivityLead {
     private String remarks;
     private LocalDate followUpDate;
 
-    // ---- Who / when ----
-    private String userId;
+
     private String userName;
     private List<String> userPath;
     private Instant recordedAt;

@@ -1,6 +1,5 @@
 package com.bnagritech.tradesphere.activity.service.impl;
 
-import com.bnagritech.tradesphere.activity.dto.ActivityMaterialRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivityProductRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivityResponse;
 import com.bnagritech.tradesphere.activity.dto.ActivitySearchRequest;
@@ -18,7 +17,6 @@ import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.model.Activity;
 import com.bnagritech.tradesphere.activity.model.ActivityLead;
-import com.bnagritech.tradesphere.activity.model.ActivityMaterial;
 import com.bnagritech.tradesphere.activity.model.ActivityProduct;
 import com.bnagritech.tradesphere.activity.model.ActivitySaleItem;
 import com.bnagritech.tradesphere.activity.repository.ActivityFilter;
@@ -138,20 +136,14 @@ public class ActivityServiceImpl implements ActivityService {
 
         VenueType venueType = r.getVenueType() != null ? r.getVenueType() : VenueType.OUTLET;
         Venue venue = resolveVenue(venueType, r.getOutletCode(), r.getVenueName(), r.getVenueAddress(), null, null);
-        Visit visit = resolveVisit(r.getVisitId(), venue.outlet(), actor);
-
         List<ActivityProduct> products = buildProducts(r.getProducts());
-        List<ActivityMaterial> materials = buildMaterials(r.getMaterials());
         String promotionName = blankToNull(r.getPromotionName());
-        String campaignName = blankToNull(r.getCampaignName());
-        requireTypeRules(r.getType(), r.getDisplayType(), promotionName, campaignName, products);
+        requireTypeRules(r.getType(), r.getDisplayType(), promotionName, products);
 
-        List<MediaRef> beforePhotos = loadPhotos(r.getBeforePhotoFileIds(), Set.of(), actor, now);
-        List<MediaRef> afterPhotos = loadPhotos(r.getAfterPhotoFileIds(), Set.of(), actor, now);
-        if (afterPhotos.isEmpty()) {
-            throw badRequest("At least one after photo is required");
+        List<MediaRef> photos = loadPhotos(r.getPhotoFileIds(), Set.of(), actor, now);
+        if (photos.isEmpty()) {
+            throw badRequest("At least one photo is required");
         }
-        requireNoSharedPhoto(beforePhotos, afterPhotos);
 
         // Was the person at the place? (outlets: the outlet location; other venues: no saved spot, so not checked)
         Range range = checkRange(venue.location(), r.getLatitude(), r.getLongitude());
@@ -160,9 +152,6 @@ public class ActivityServiceImpl implements ActivityService {
         Activity activity = newActivity(actor, r.getType(), venue, clientActivityId, false, ActivityStatus.SUBMITTED,
                 performedAt.atZone(IST).toLocalDate().toString());
         activity.setVenueLocation(venue.location() != null ? venue.location() : where);
-        activity.setBeatId(visit != null && visit.getBeatId() != null ? visit.getBeatId()
-                : venue.outlet() != null ? venue.outlet().getBeatId() : null);
-        activity.setVisitId(visit != null ? visit.getVisitId() : null);
         activity.setStartedAt(performedAt);
         activity.setPerformedAt(performedAt);
         activity.setLocation(where);
@@ -171,12 +160,8 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setWithinRange(range.within());
         activity.setDisplayType(r.getDisplayType());
         activity.setPromotionName(promotionName);
-        activity.setCampaignName(campaignName);
         activity.setDescription(blankToNull(r.getDescription()));
         activity.setProducts(products);
-        activity.setMaterials(materials);
-        activity.setBeforePhotos(beforePhotos);
-        activity.setAfterPhotos(afterPhotos);
 
         return toResponse(saveNew(activity, clientActivityId, actor));
     }
@@ -217,7 +202,6 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setBeatId(venue.outlet() != null ? venue.outlet().getBeatId() : null);
         activity.setDisplayType(r.getDisplayType());
         activity.setPromotionName(blankToNull(r.getPromotionName()));
-        activity.setCampaignName(blankToNull(r.getCampaignName()));
         activity.setDescription(blankToNull(r.getDescription()));
 
         return toResponse(saveNew(activity, clientActivityId, actor));
@@ -249,9 +233,8 @@ public class ActivityServiceImpl implements ActivityService {
                     + " is still in progress. Complete or cancel it first.");
         }
 
-        Outlet outlet = activity.getOutletId() == null ? null
-                : outletRepository.findById(activity.getOutletId()).orElse(null);
-        Visit visit = resolveVisit(r.getVisitId(), outlet, actor);
+        Outlet outlet = activity.getOutletCode() == null ? null
+                : outletRepository.findById(activity.getOutletCode()).orElse(null);;
 
         Range range = checkRange(activity.getVenueLocation(), r.getLatitude(), r.getLongitude());
         GeoJsonPoint where = new GeoJsonPoint(r.getLongitude(), r.getLatitude());
@@ -266,12 +249,6 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setAccuracyMeters(r.getAccuracyMeters());
         activity.setDistanceFromOutletMeters(range.distance());
         activity.setWithinRange(range.within());
-        if (visit != null) {
-            activity.setVisitId(visit.getVisitId());
-            if (visit.getBeatId() != null) {
-                activity.setBeatId(visit.getBeatId());
-            }
-        }
         activity.setUpdatedBy(actor.getId());
         return toResponse(activityRepository.save(activity));
     }
@@ -290,23 +267,11 @@ public class ActivityServiceImpl implements ActivityService {
 
         if (r.getDisplayType() != null) activity.setDisplayType(r.getDisplayType());
         if (r.getPromotionName() != null) activity.setPromotionName(blankToNull(r.getPromotionName()));
-        if (r.getCampaignName() != null) activity.setCampaignName(blankToNull(r.getCampaignName()));
         if (r.getDescription() != null) activity.setDescription(blankToNull(r.getDescription()));
         if (r.getProducts() != null) activity.setProducts(buildProducts(r.getProducts()));
-        if (r.getMaterials() != null) activity.setMaterials(buildMaterials(r.getMaterials()));
 
-        Set<String> own = ownPhotoIds(activity);
-        List<MediaRef> before = loadPhotos(r.getBeforePhotoFileIds(), own, actor, Instant.now());
-        List<MediaRef> after = loadPhotos(r.getAfterPhotoFileIds(), own, actor, Instant.now());
-        if (after.isEmpty()) {
-            throw badRequest("At least one after photo is required");
-        }
-        requireNoSharedPhoto(before, after);
-        activity.setBeforePhotos(before);
-        activity.setAfterPhotos(after);
 
-        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(),
-                activity.getCampaignName(), activity.getProducts());
+        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), activity.getProducts());
 
         activity.setPerformedAt(performedAt);
         activity.setStatus(ActivityStatus.SUBMITTED);
@@ -439,7 +404,6 @@ public class ActivityServiceImpl implements ActivityService {
                 .paymentMode(r.getPaymentMode())
                 .remarks(blankToNull(r.getRemarks()))
                 .followUpDate(r.getFollowUpDate())
-                .userId(actor.getId())
                 .userName(actor.getUsername())
                 .userPath(activity.getUserPath())
                 .recordedAt(recordedAt)
@@ -501,27 +465,21 @@ public class ActivityServiceImpl implements ActivityService {
 
         if (r.getDisplayType() != null) activity.setDisplayType(r.getDisplayType());
         if (r.getPromotionName() != null) activity.setPromotionName(blankToNull(r.getPromotionName()));
-        if (r.getCampaignName() != null) activity.setCampaignName(blankToNull(r.getCampaignName()));
         if (r.getDescription() != null) activity.setDescription(blankToNull(r.getDescription()));
         if (r.getProducts() != null) activity.setProducts(buildProducts(r.getProducts()));
-        if (r.getMaterials() != null) activity.setMaterials(buildMaterials(r.getMaterials()));
+
 
         Set<String> own = ownPhotoIds(activity);
-        if (r.getBeforePhotoFileIds() != null) {
-            activity.setBeforePhotos(loadPhotos(r.getBeforePhotoFileIds(), own, actor, Instant.now()));
-        }
-        if (r.getAfterPhotoFileIds() != null) {
-            List<MediaRef> after = loadPhotos(r.getAfterPhotoFileIds(), own, actor, Instant.now());
-            if (after.isEmpty()) {
-                throw badRequest("At least one after photo is required");
+        if (r.getPhotoFileIds() != null) {
+            List<MediaRef> photos = loadPhotos(r.getPhotoFileIds(), own, actor, Instant.now());
+            if (photos.isEmpty()) {
+                throw badRequest("At least one photo is required");
             }
-            activity.setAfterPhotos(after);
+            activity.setActivityPhotos(photos);
         }
-        requireNoSharedPhoto(activity.getBeforePhotos(), activity.getAfterPhotos());
 
         // The rules of the type must still hold after the change
-        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(),
-                activity.getCampaignName(), activity.getProducts());
+        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), activity.getProducts());
 
         // It goes back to the manager
         activity.setStatus(ActivityStatus.SUBMITTED);
@@ -601,13 +559,13 @@ public class ActivityServiceImpl implements ActivityService {
             territoryIds = ids;
             territoryBeatIds = beats;
         }
-        String userId = Boolean.TRUE.equals(r.getMine()) ? actor.getId() : blankToNull(r.getUserId());
+        String userId = Boolean.TRUE.equals(r.getMine()) ? actor.getId() : blankToNull(r.getUserName());
         int limit = r.getLimit() != null ? r.getLimit() : DEFAULT_SEARCH_LIMIT;
 
         ActivityFilter filter = new ActivityFilter(
                 SEE_ALL_ROLES.contains(actor.getRole()) ? null : actor.getId(),
                 userId,
-                blankToNull(r.getOutletId()),
+                blankToNull(r.getOutletCode()),
                 r.getType(),
                 r.getStatus(),
                 r.getVenueType(),
@@ -618,19 +576,6 @@ public class ActivityServiceImpl implements ActivityService {
                 limit);
 
         return activityRepository.search(filter).stream().map(this::toSummary).toList();
-    }
-
-    @Override
-    public List<ActivitySummaryResponse> getActivitiesByVisit(String visitId, User actor) {
-        // Accept the visit number (VI000000001) or the Mongo id; activities store the number
-        String visitNumber = visitRepository.findByVisitId(visitId)
-                .or(() -> visitRepository.findById(visitId))
-                .map(Visit::getVisitId)
-                .orElse(visitId);
-        return activityRepository.findByVisitIdOrderByPerformedAtAsc(visitNumber).stream()
-                .filter(a -> canView(a, actor))
-                .map(this::toSummary)
-                .toList();
     }
 
     // =====================================================================
@@ -686,7 +631,7 @@ public class ActivityServiceImpl implements ActivityService {
         return new Venue(type, null, name, blankToNull(venueAddress), location);
     }
 
-    /** A new activity with the who / where fields filled in. */
+    /** A new activity with who / where fields filled in. */
     private Activity newActivity(User actor, ActivityType type, Venue venue, String clientActivityId,
                                  boolean planned, ActivityStatus status, String activityDay) {
         // Copy of the person's ancestors; their managers can then see and verify the activity
@@ -704,11 +649,10 @@ public class ActivityServiceImpl implements ActivityService {
                 .venueType(venue.type())
                 .venueName(venue.name())
                 .venueAddress(venue.address())
-                .outletId(outlet != null ? outlet.getId() : null)
+                .outletCode(outlet != null ? outlet.getId() : null)
                 .outletCode(outlet != null ? outlet.getOutletCode() : null)
                 .outletName(outlet != null ? outlet.getName() : null)
                 .territoryId(outlet != null ? outlet.getTerritoryId() : null)
-                .userId(actor.getId())
                 .userName(actor.getUsername())
                 .userRole(actor.getRole())
                 .userPath(userPath)
@@ -751,8 +695,7 @@ public class ActivityServiceImpl implements ActivityService {
     }
 
     /** The extra things each kind of activity must have. */
-    private void requireTypeRules(ActivityType type, DisplayType displayType, String promotionName,
-                                  String campaignName, List<ActivityProduct> products) {
+    private void requireTypeRules(ActivityType type, DisplayType displayType, String promotionName, List<ActivityProduct> products) {
         switch (type) {
             case PRODUCT_DISPLAY_SETUP -> {
                 if (displayType == null) {
@@ -767,11 +710,6 @@ public class ActivityServiceImpl implements ActivityService {
                     throw badRequest("promotionName is required for a promotional setup");
                 }
             }
-            case FESTIVAL_CAMPAIGN -> {
-                if (campaignName == null) {
-                    throw badRequest("campaignName is required for a festival campaign");
-                }
-            }
             case SHELF_ARRANGEMENT -> {
                 // nothing extra
             }
@@ -783,17 +721,17 @@ public class ActivityServiceImpl implements ActivityService {
      * must be an outlet of that visit, the visit must belong to the caller and be IN_PROGRESS or COMPLETED.
      * Accepts the visit number (VI000000001) or the Mongo id.
      */
-    private Visit resolveVisit(String visitId, Outlet outlet, User actor) {
-        if (visitId == null || visitId.isBlank()) {
+    private Visit resolveVisit(String activityNumber, Outlet outlet, User actor) {
+        if (activityNumber== null || activityNumber.isBlank()) {
             if (requireVisit && outlet != null) {
-                throw badRequest("visitId is required: record the outlet activity during a visit");
+                throw badRequest("Activity is required: record the outlet activity during a activity");
             }
             return null;
         }
         if (outlet == null) {
             throw badRequest("A visit can be linked only to an activity at an outlet");
         }
-        String key = visitId.trim();
+        String key = activityNumber.trim();
         Visit visit = visitRepository.findByVisitId(key)
                 .or(() -> visitRepository.findById(key))
                 .orElseThrow(() -> badRequest("Visit not found: " + key));
@@ -811,11 +749,6 @@ public class ActivityServiceImpl implements ActivityService {
         return visit;
     }
 
-    /**
-     * Checks each ImageKit photo: it must exist and be in the VisitImages folder (ImageKitService),
-     * be recent, not be sent twice, and not be used by another activity already.
-     * keep = fileIds already on this activity (allowed again when editing it).
-     */
     private List<MediaRef> loadPhotos(List<String> fileIds, Set<String> keep, User actor, Instant now) {
         List<MediaRef> photos = new ArrayList<>();
         for (String fileId : cleanIds(fileIds)) {
@@ -827,7 +760,7 @@ public class ActivityServiceImpl implements ActivityService {
             if (photo.getUploadedAt() != null && photo.getUploadedAt().isBefore(now.minus(MAX_OFFLINE_AGE))) {
                 throw badRequest("Photo " + fileId + " is older than " + MAX_OFFLINE_AGE.toDays() + " days. Take a new photo.");
             }
-            if (activityRepository.existsByBeforePhotosFileIdOrAfterPhotosFileId(fileId, fileId)) {
+            if (activityRepository.existsByPhotoFileId(fileId)) {
                 throw badRequest("Photo " + fileId + " is already used in another activity. Take a new photo.");
             }
             photos.add(photo);
@@ -835,21 +768,12 @@ public class ActivityServiceImpl implements ActivityService {
         return photos;
     }
 
-    /** The same photo cannot be both a before and an after photo. */
-    private void requireNoSharedPhoto(List<MediaRef> before, List<MediaRef> after) {
-        Set<String> beforeIds = new HashSet<>();
-        before.forEach(p -> beforeIds.add(p.getFileId()));
-        for (MediaRef p : after) {
-            if (beforeIds.contains(p.getFileId())) {
-                throw badRequest("Photo " + p.getFileId() + " is sent as both a before and an after photo");
-            }
-        }
-    }
+
+
 
     private Set<String> ownPhotoIds(Activity activity) {
         Set<String> ids = new HashSet<>();
-        activity.getBeforePhotos().forEach(p -> ids.add(p.getFileId()));
-        activity.getAfterPhotos().forEach(p -> ids.add(p.getFileId()));
+        activity.getActivityPhotos().forEach(p -> ids.add(p.getFileId()));
         return ids;
     }
 
@@ -878,26 +802,12 @@ public class ActivityServiceImpl implements ActivityService {
                     .skuCode(product.getSkuCode())
                     .productName(product.getName())
                     .quantity(item.getQuantity())
-                    .facings(item.getFacings())
                     .shelfPosition(item.getShelfPosition())
                     .build());
         }
         return products;
     }
 
-    private List<ActivityMaterial> buildMaterials(List<ActivityMaterialRequest> requested) {
-        List<ActivityMaterial> materials = new ArrayList<>();
-        if (requested == null) {
-            return materials;
-        }
-        for (ActivityMaterialRequest item : requested) {
-            materials.add(ActivityMaterial.builder()
-                    .materialName(item.getMaterialName().trim().replaceAll("\\s+", " "))
-                    .quantity(item.getQuantity())
-                    .build());
-        }
-        return materials;
-    }
 
     /** Accepts the phone's time (offline work) but rejects times in the future or too far in the past. */
     private Instant resolveDeviceTime(Instant deviceTime, Instant now) {
@@ -932,7 +842,7 @@ public class ActivityServiceImpl implements ActivityService {
     }
 
     private boolean isOwner(Activity activity, User user) {
-        return activity.getUserId().equals(user.getId());
+        return activity.getUserName().equals(user.getId());
     }
 
     /** A manager above the owner: in the owner's hierarchy path, or admin / national head. */
@@ -997,8 +907,6 @@ public class ActivityServiceImpl implements ActivityService {
                 .outletName(a.getOutletName())
                 .territoryId(a.getTerritoryId())
                 .beatId(a.getBeatId())
-                .visitId(a.getVisitId())
-                .userId(a.getUserId())
                 .userName(a.getUserName())
                 .userRole(a.getUserRole())
                 .activityDay(LocalDate.parse(a.getActivityDay()))
@@ -1012,12 +920,9 @@ public class ActivityServiceImpl implements ActivityService {
                 .withinRange(a.getWithinRange())
                 .displayType(a.getDisplayType())
                 .promotionName(a.getPromotionName())
-                .campaignName(a.getCampaignName())
                 .description(a.getDescription())
                 .products(a.getProducts())
-                .materials(a.getMaterials())
-                .beforePhotos(a.getBeforePhotos())
-                .afterPhotos(a.getAfterPhotos())
+                .photos(a.getActivityPhotos())
                 .leadCount(a.getLeadCount())
                 .soldCount(a.getSoldCount())
                 .orderCount(a.getOrderCount())
@@ -1043,12 +948,11 @@ public class ActivityServiceImpl implements ActivityService {
                 .venueName(a.getVenueName())
                 .outletCode(a.getOutletCode())
                 .outletName(a.getOutletName())
-                .userId(a.getUserId())
                 .userName(a.getUserName())
                 .activityDay(LocalDate.parse(a.getActivityDay()))
                 .performedAt(a.getPerformedAt())
                 .productCount(a.getProducts().size())
-                .photoCount(a.getBeforePhotos().size() + a.getAfterPhotos().size())
+                .photoCount(a.getActivityPhotos() == null ? 0 : a.getActivityPhotos().size())
                 .withinRange(a.getWithinRange())
                 .planned(a.isPlanned())
                 .leadCount(a.getLeadCount())
@@ -1059,7 +963,7 @@ public class ActivityServiceImpl implements ActivityService {
 
     /** The person who recorded the customer sees the full number; managers see it masked. */
     private LeadResponse toLeadResponse(ActivityLead l, User viewer) {
-        boolean recorder = viewer.getId().equals(l.getUserId());
+        boolean recorder = viewer.getId().equals(l.getUserName());
         return LeadResponse.builder()
                 .id(l.getId())
                 .leadNumber(l.getLeadNumber())
@@ -1073,7 +977,6 @@ public class ActivityServiceImpl implements ActivityService {
                 .paymentMode(l.getPaymentMode())
                 .remarks(l.getRemarks())
                 .followUpDate(l.getFollowUpDate())
-                .userId(l.getUserId())
                 .userName(l.getUserName())
                 .recordedAt(l.getRecordedAt())
                 .build();
@@ -1106,6 +1009,7 @@ public class ActivityServiceImpl implements ActivityService {
             return total;
         }
         return total == null ? value : total.add(value);
+
     }
 
     /** Removes empty entries and repeats, keeping the order. */

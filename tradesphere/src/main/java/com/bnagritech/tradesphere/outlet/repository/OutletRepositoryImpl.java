@@ -70,7 +70,7 @@ public class OutletRepositoryImpl implements OutletRepositoryCustom {
                     Pattern.compile("^" + Pattern.quote(f.city().trim()) + "$", Pattern.CASE_INSENSITIVE)));
         }
         if (hasText(f.pinCode())) {
-            conditions.add(Criteria.where("address.pincode").is(f.pinCode().trim()));
+            conditions.add(Criteria.where("address.pinCode").is(f.pinCode().trim()));
         }
 
         Query query = new Query();

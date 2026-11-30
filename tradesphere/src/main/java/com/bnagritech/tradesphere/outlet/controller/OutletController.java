@@ -1,8 +1,11 @@
 package com.bnagritech.tradesphere.outlet.controller;
 
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.beat.dto.BeatsResponse;
 import com.bnagritech.tradesphere.outlet.dto.*;
+import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import com.bnagritech.tradesphere.outlet.service.OutletService;
+import jakarta.mail.Address;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -91,7 +94,17 @@ public class OutletController {
         outletService.deleteOutlet(outletCode, currentUser);
         return ResponseEntity.ok("Deleted successfully");
     }
+    @GetMapping("/city/{city}")
+    public ResponseEntity<List<OutletAddress>>getAllOutletsByCity(
+            @PathVariable String city) {
+        return ResponseEntity.ok(outletService.searchByCity(city));
+    }
 
+    @GetMapping("/state/{state}")
+    public ResponseEntity<List<OutletAddress>>getAllOutletsByState(
+            @PathVariable String state){
+        return ResponseEntity.ok(outletService.searchByState(state));
+    }
    @GetMapping("/getAll")
     public ResponseEntity<List<OutletSummaryResponse>> getAllOutlets() {
         return ResponseEntity.ok(outletService.getAllOutlets());

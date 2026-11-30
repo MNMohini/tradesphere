@@ -106,14 +106,6 @@ public class ActivityController {
         return ResponseEntity.ok(activityService.searchActivities(request, currentUser));
     }
 
-    // GET /api/activities/visit/{visitId}
-    @GetMapping("/visit/{visitId}")
-    public ResponseEntity<List<ActivitySummaryResponse>> getActivitiesByVisit(
-            @PathVariable String visitId,
-            @AuthenticationPrincipal User currentUser) {
-        return ResponseEntity.ok(activityService.getActivitiesByVisit(visitId, currentUser));
-    }
-
     // GET /api/activities/{activityId}
     @GetMapping("/{activityId}")
     public ResponseEntity<ActivityResponse> getActivityById(

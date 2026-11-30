@@ -1,7 +1,9 @@
 package com.bnagritech.tradesphere.outlet.service;
 
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.beat.dto.BeatsResponse;
 import com.bnagritech.tradesphere.outlet.dto.*;
+import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import com.bnagritech.tradesphere.product.dto.ProductSummaryResponse;
 
 import java.util.List;
@@ -42,4 +44,6 @@ public interface OutletService {
     void deleteOutlet(String outletCode, User currentUser);
     //get all
     List<OutletSummaryResponse> getAllOutlets();
+    List<OutletAddress> searchByCity(String city);
+    List<OutletAddress> searchByState(String state);
 }

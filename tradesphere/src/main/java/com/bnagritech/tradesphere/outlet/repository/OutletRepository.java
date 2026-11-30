@@ -1,7 +1,9 @@
 package com.bnagritech.tradesphere.outlet.repository;
 
+import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
+import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
 import java.util.List;
@@ -16,7 +18,9 @@ public interface OutletRepository extends MongoRepository<Outlet, String>, Outle
 
     /** ERP or distributor codes must not repeat. */
     boolean existsByExternalCode(String externalCode);
-
+    /** Outlets in a city / state (case-insensitive). city and state are inside the embedded address. */
+    List<Outlet> findByAddressCityIgnoreCase(String city);
+    List<Outlet> findByAddressStateIgnoreCase(String state);
     /** Outlets of a beat, used when planning visits. */
     List<Outlet> findByBeatIdAndStatusOrderByNameAsc(String beatId, OutletStatus status);
 }

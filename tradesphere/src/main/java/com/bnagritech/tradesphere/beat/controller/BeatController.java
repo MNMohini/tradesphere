@@ -95,14 +95,12 @@ public class BeatController {
         return ResponseEntity.ok(beatService.getBeatsByTerritory(territoryId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/city/{city}")
     public ResponseEntity<List<BeatsResponse>>getAllBeatsByCity(
             @PathVariable String city) {
         return ResponseEntity.ok(beatService.searchByCity(city));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/state/{state}")
     public ResponseEntity<List<BeatsResponse>>getAllBeatsByState(
             @PathVariable String state){
