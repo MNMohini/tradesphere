@@ -44,7 +44,6 @@ import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.product.model.Product;
 import com.bnagritech.tradesphere.product.repository.ProductRepository;
-import com.bnagritech.tradesphere.territory.model.Territory;
 import com.bnagritech.tradesphere.territory.repository.TerritoryRepository;
 import com.bnagritech.tradesphere.visit.model.Visit;
 import com.bnagritech.tradesphere.visit.repository.VisitRepository;
@@ -138,7 +137,7 @@ public class ActivityServiceImpl implements ActivityService {
         Instant performedAt = resolveDeviceTime(r.getPerformedAt(), now);
 
         VenueType venueType = r.getVenueType() != null ? r.getVenueType() : VenueType.OUTLET;
-        Venue venue = resolveVenue(venueType, r.getOutletId(), r.getVenueName(), r.getVenueAddress(), null, null);
+        Venue venue = resolveVenue(venueType, r.getOutletCode(), r.getVenueName(), r.getVenueAddress(), null, null);
         Visit visit = resolveVisit(r.getVisitId(), venue.outlet(), actor);
 
         List<ActivityProduct> products = buildProducts(r.getProducts());
@@ -209,7 +208,7 @@ public class ActivityServiceImpl implements ActivityService {
             throw badRequest("Send both venueLatitude and venueLongitude, or neither");
         }
 
-        Venue venue = resolveVenue(r.getVenueType(), r.getOutletId(), r.getVenueName(), r.getVenueAddress(),
+        Venue venue = resolveVenue(r.getVenueType(), r.getOutletCode(), r.getVenueName(), r.getVenueAddress(),
                 r.getVenueLatitude(), r.getVenueLongitude());
 
         Activity activity = newActivity(actor, r.getType(), venue, clientActivityId, true, ActivityStatus.PLANNED,
@@ -455,18 +454,18 @@ public class ActivityServiceImpl implements ActivityService {
             return items;
         }
         Map<String, Product> found = new HashMap<>();
-        productRepository.findAllById(requested.stream().map(i -> i.getProductId().trim()).toList())
+        productRepository.findAllById(requested.stream().map(i -> i.getSkuCode().trim()).toList())
                 .forEach(p -> found.put(p.getId(), p));
 
         Set<String> seen = new HashSet<>();
         for (LeadItemRequest item : requested) {
-            String productId = item.getProductId().trim();
-            if (!seen.add(productId)) {
-                throw badRequest("The product " + productId + " is listed twice");
+            String skuCode = item.getSkuCode().trim();
+            if (!seen.add(skuCode)) {
+                throw badRequest("The product " + skuCode + " is listed twice");
             }
-            Product product = found.get(productId);
+            Product product = found.get(skuCode);
             if (product == null || product.getStatus() != ProductStatus.ACTIVE) {
-                throw badRequest("Product not found or not active: " + productId);
+                throw badRequest("Product not found or not active: " + skuCode);
             }
             BigDecimal price = item.getUnitPrice() != null ? item.getUnitPrice() : product.getSellingPrice();
             if (price == null) {
@@ -474,7 +473,6 @@ public class ActivityServiceImpl implements ActivityService {
             }
             BigDecimal unitPrice = price.setScale(2, RoundingMode.HALF_UP);
             items.add(ActivitySaleItem.builder()
-                    .productId(product.getId())
                     .skuCode(product.getSkuCode())
                     .productName(product.getName())
                     .quantity(item.getQuantity())
@@ -862,22 +860,21 @@ public class ActivityServiceImpl implements ActivityService {
         }
         Set<String> seen = new LinkedHashSet<>();
         Map<String, Product> found = new HashMap<>();
-        productRepository.findAllById(requested.stream().map(ActivityProductRequest::getProductId).toList())
+        productRepository.findAllById(requested.stream().map(ActivityProductRequest::getSkuCode).toList())
                 .forEach(p -> found.put(p.getId(), p));
 
         for (ActivityProductRequest item : requested) {
-            if (!seen.add(item.getProductId())) {
-                throw badRequest("The product " + item.getProductId() + " is listed twice");
+            if (!seen.add(item.getSkuCode())) {
+                throw badRequest("The product " + item.getSkuCode() + " is listed twice");
             }
-            Product product = found.get(item.getProductId());
+            Product product = found.get(item.getSkuCode());
             if (product == null) {
-                throw badRequest("Product not found: " + item.getProductId());
+                throw badRequest("Product not found: " + item.getSkuCode());
             }
             if (item.getQuantity() == null && item.getFacings() == null) {
                 throw badRequest("Send the quantity or the facings for " + product.getName());
             }
             products.add(ActivityProduct.builder()
-                    .productId(product.getId())
                     .skuCode(product.getSkuCode())
                     .productName(product.getName())
                     .quantity(item.getQuantity())
@@ -996,7 +993,6 @@ public class ActivityServiceImpl implements ActivityService {
                 .venueAddress(a.getVenueAddress())
                 .venueLatitude(a.getVenueLocation() != null ? a.getVenueLocation().getY() : null)
                 .venueLongitude(a.getVenueLocation() != null ? a.getVenueLocation().getX() : null)
-                .outletId(a.getOutletId())
                 .outletCode(a.getOutletCode())
                 .outletName(a.getOutletName())
                 .territoryId(a.getTerritoryId())
@@ -1045,7 +1041,7 @@ public class ActivityServiceImpl implements ActivityService {
                 .status(a.getStatus())
                 .venueType(a.getVenueType())
                 .venueName(a.getVenueName())
-                .outletId(a.getOutletId())
+                .outletCode(a.getOutletCode())
                 .outletName(a.getOutletName())
                 .userId(a.getUserId())
                 .userName(a.getUserName())

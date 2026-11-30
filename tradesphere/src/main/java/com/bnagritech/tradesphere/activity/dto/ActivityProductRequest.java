@@ -16,8 +16,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ActivityProductRequest {
 
-    @NotBlank(message = "productId is required")
-    private String productId;
+    @NotBlank(message = "skuCode is required")
+    private String skuCode;
 
     @Min(value = 1, message = "quantity must be at least 1")
     @Max(value = 100000, message = "quantity is too large")

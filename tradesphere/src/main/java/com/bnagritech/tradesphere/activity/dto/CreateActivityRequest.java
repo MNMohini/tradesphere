@@ -49,7 +49,7 @@ public class CreateActivityRequest {
     private VenueType venueType;
 
     // Required for venueType OUTLET
-    private String outletId;
+    private String outletCode;
 
     // Required when the venue is not an outlet
     @Size(max = 150)

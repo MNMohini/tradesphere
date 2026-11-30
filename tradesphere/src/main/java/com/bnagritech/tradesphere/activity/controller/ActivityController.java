@@ -31,11 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/**
- * REST endpoints of the activity module. The controller only receives the request,
- * validates it and hands it to ActivityService; the rules live in the service.
- * {activityId} accepts the Mongo id or the number (ACT-2627-000123).
- */
 @RestController
 @RequestMapping("/api/activities")
 @RequiredArgsConstructor
@@ -51,7 +46,7 @@ public class ActivityController {
         return ResponseEntity.status(HttpStatus.CREATED).body(activityService.createActivity(request, currentUser));
     }
 
-    // POST /api/activities/plan            plan an activity at an outlet, mall, park, trade fair ...
+    // POST /api/activities/plan-> plan an activity at an outlet, mall, park, trade fair ...
     @PostMapping("/plan")
     public ResponseEntity<ActivityResponse> planActivity(
             @Valid @RequestBody PlanActivityRequest request,

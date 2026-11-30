@@ -30,7 +30,7 @@ public class ActivityRepositoryImpl implements ActivityRepositoryCustom {
             conditions.add(Criteria.where("userId").is(f.userId()));
         }
         if (f.outletCode() != null) {
-            conditions.add(Criteria.where("outletId").is(f.outletCode()));
+            conditions.add(Criteria.where("outletCode").is(f.outletCode()));
         }
         if (f.type() != null) {
             conditions.add(Criteria.where("type").is(f.type()));

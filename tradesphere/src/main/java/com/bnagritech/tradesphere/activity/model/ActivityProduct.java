@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ActivityProduct {
 
-    private String productId;
     private String skuCode;
     private String productName;
 

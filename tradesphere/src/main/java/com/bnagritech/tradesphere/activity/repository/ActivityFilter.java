@@ -11,7 +11,7 @@ import java.util.List;
  *
  * viewerUserId: the user who is asking; results are limited to their own activities and those of everyone
  *               below them. Pass null ONLY for ADMIN and NATIONAL_HEAD.
- * territoryIds: activities at outlets of any of these clusters (a territory together with everything below it).
+ * territoryIds: activities at outlets of these clusters (a territory together with everything below it).
  * fromDay / toDay: inclusive, ISO text such as "2026-11-02".
  */
 public record ActivityFilter(

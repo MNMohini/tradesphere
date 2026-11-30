@@ -26,10 +26,6 @@ public class UpdateProductPriceRequest {
     @DecimalMin(value = "0.01", message = "sellingPrice must be greater than zero")
     private BigDecimal sellingPrice;
 
-    @NotNull(message = "taxPercent is required")
-    @DecimalMin("0.0")
-    @DecimalMax("100.0")
-    private BigDecimal taxPercent;
 
     // Why the price changed (for example "Revised rate list Nov 2026")
     @Size(max = 500)

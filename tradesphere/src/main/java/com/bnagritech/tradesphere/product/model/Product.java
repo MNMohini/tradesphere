@@ -56,7 +56,6 @@ public class Product {
     // ---- Prices (per unit) ----
     private BigDecimal mrp;           // printed maximum retail price, tax included
     private BigDecimal sellingPrice;  // price to the outlet BEFORE tax; orders add tax on top of this
-    private BigDecimal taxPercent;    // total GST percent, for example 5, 12 or 18
 
     @Builder.Default
     private List<PriceHistoryEntry> priceHistory = new ArrayList<>();

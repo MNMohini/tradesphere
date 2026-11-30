@@ -17,7 +17,6 @@ public class PriceHistoryEntry {
 
     private BigDecimal mrp;
     private BigDecimal sellingPrice;
-    private BigDecimal taxPercent;
     private String changedBy;
     private Instant changedAt;
     private String remarks;

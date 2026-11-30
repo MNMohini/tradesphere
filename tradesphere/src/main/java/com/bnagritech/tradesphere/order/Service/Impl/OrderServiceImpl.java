@@ -2,7 +2,6 @@ package com.bnagritech.tradesphere.order.Service.Impl;
 
 import com.bnagritech.tradesphere.common.enums.*;
 import com.bnagritech.tradesphere.order.dto.CreateOrderRequest;
-import com.bnagritech.tradesphere.order.dto.LocationDto;
 import com.bnagritech.tradesphere.order.dto.OrderItemRequest;
 import com.bnagritech.tradesphere.order.dto.OrderItemResponse;
 import com.bnagritech.tradesphere.order.dto.OrderPreviewRequest;
@@ -45,7 +44,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -651,7 +649,6 @@ public class OrderServiceImpl implements OrderService {
             String unit,
             BigDecimal mrp,
             BigDecimal sellingPrice,
-            BigDecimal taxPercent,
             boolean active
     ) {
     }
@@ -694,8 +691,6 @@ public class OrderServiceImpl implements OrderService {
             BigDecimal schemeDiscount = money(lookupSchemeDiscount(req.getSchemeId(), product, req.getQuantity()));
 
             BigDecimal taxable = money(gross.subtract(discount).subtract(schemeDiscount));
-            BigDecimal tax = taxable.multiply(product.taxPercent()).divide(HUNDRED, 2, RoundingMode.HALF_UP);
-            BigDecimal lineTotal = money(taxable.add(tax));
 
             items.add(OrderItems.builder()
                     .skuCode(product.skuCode())
@@ -706,16 +701,12 @@ public class OrderServiceImpl implements OrderService {
                     .sellingPrice(product.sellingPrice())
                     .discount(discount)
                     .taxableAmount(taxable)
-                    .taxAmount(tax)
-                    .totalAmount(lineTotal)
                     .schemeId(req.getSchemeId())
                     .build());
 
             subtotal = subtotal.add(gross);
             totalDiscount = totalDiscount.add(discount);
             totalScheme = totalScheme.add(schemeDiscount);
-            totalTax = totalTax.add(tax);
-            grandTotal = grandTotal.add(lineTotal);
         }
 
         if (items.isEmpty()) {
@@ -738,7 +729,7 @@ public class OrderServiceImpl implements OrderService {
     private ProductPricing loadProductPricing(String skuCode) {
         return productRepository.findBySkuCode(skuCode)
                 .map(p -> new ProductPricing( p.getSkuCode(), p.getName(), p.getUnit().name(),
-                        p.getMrp(), p.getSellingPrice(), p.getTaxPercent(),
+                        p.getMrp(), p.getSellingPrice(),
                         p.getStatus() == ProductStatus.ACTIVE))
                 .orElse(null);
     }

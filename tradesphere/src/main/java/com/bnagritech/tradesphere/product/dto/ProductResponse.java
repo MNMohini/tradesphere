@@ -32,7 +32,6 @@ public class ProductResponse {
 
     private BigDecimal mrp;
     private BigDecimal sellingPrice;
-    private BigDecimal taxPercent;
 
     // Only filled for users who manage the catalogue
     private List<PriceHistoryEntry> priceHistory;

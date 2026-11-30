@@ -25,7 +25,7 @@ public class ActivitySummaryResponse {
     private ActivityStatus status;
     private VenueType venueType;
     private String venueName;
-    private String outletId;
+    private String outletCode;
     private String outletName;
     private String userId;
     private String userName;

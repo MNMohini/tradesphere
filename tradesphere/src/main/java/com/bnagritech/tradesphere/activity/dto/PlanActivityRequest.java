@@ -14,13 +14,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
 
-/**
- * Plans an activity for a day and a place.
- *   venueType OUTLET:   outletId required.
- *   any other venue:    venueName required; venueLatitude / venueLongitude optional
- *                       (if missing, the place where it is started is used for the distance check).
- * The type rules (displayType, promotionName, campaignName) are checked when the activity is completed.
- */
+
 @Data
 @Builder
 @AllArgsConstructor
@@ -36,7 +30,7 @@ public class PlanActivityRequest {
     @NotNull(message = "venueType is required")
     private VenueType venueType;
 
-    private String outletId;
+    private String outletCode;
 
     @Size(max = 150)
     private String venueName;

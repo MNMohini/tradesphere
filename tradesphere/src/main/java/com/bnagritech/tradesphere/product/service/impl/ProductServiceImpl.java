@@ -54,7 +54,6 @@ public class ProductServiceImpl implements ProductService {
 
         BigDecimal mrp = money(request.getMrp());
         BigDecimal sellingPrice = money(request.getSellingPrice());
-        BigDecimal taxPercent = money(request.getTaxPercent());
         requireSellingPriceNotAboveMrp(sellingPrice, mrp);
 
         Instant now = Instant.now();
@@ -70,13 +69,12 @@ public class ProductServiceImpl implements ProductService {
                 .imageUrl(request.getImageUrl())
                 .mrp(mrp)
                 .sellingPrice(sellingPrice)
-                .taxPercent(taxPercent)
                 .status(ProductStatus.ACTIVE)
                 .createdBy(currentUser.getUsername())
                 .updatedBy(currentUser.getUsername())
                 .build();
 
-        product.getPriceHistory().add(historyEntry(mrp, sellingPrice, taxPercent, currentUser, now, "Initial price"));
+        product.getPriceHistory().add(historyEntry(mrp, sellingPrice, currentUser, now, "Initial price"));
 
         try {
             return toResponse(productRepository.save(product), true);
@@ -133,22 +131,20 @@ public class ProductServiceImpl implements ProductService {
 
         BigDecimal mrp = money(request.getMrp());
         BigDecimal sellingPrice = money(request.getSellingPrice());
-        BigDecimal taxPercent = money(request.getTaxPercent());
         requireSellingPriceNotAboveMrp(sellingPrice, mrp);
 
         boolean unchanged = mrp.compareTo(product.getMrp()) == 0
-                && sellingPrice.compareTo(product.getSellingPrice()) == 0
-                && taxPercent.compareTo(product.getTaxPercent()) == 0;
+                && sellingPrice.compareTo(product.getSellingPrice()) == 0;
+
         if (unchanged) {
             throw badRequest("The prices are the same as the current ones");
         }
 
         product.setMrp(mrp);
         product.setSellingPrice(sellingPrice);
-        product.setTaxPercent(taxPercent);
         product.setUpdatedBy(currentUser.getId());
         product.getPriceHistory().add(
-                historyEntry(mrp, sellingPrice, taxPercent, currentUser, Instant.now(), blankToNull(request.getRemarks())));
+                historyEntry(mrp, sellingPrice, currentUser, Instant.now(), blankToNull(request.getRemarks())));
 
         return toResponse(productRepository.save(product), true);
     }
@@ -247,12 +243,11 @@ public class ProductServiceImpl implements ProductService {
         }
     }
 
-    private PriceHistoryEntry historyEntry(BigDecimal mrp, BigDecimal sellingPrice, BigDecimal taxPercent,
+    private PriceHistoryEntry historyEntry(BigDecimal mrp, BigDecimal sellingPrice,
                                            User user, Instant at, String remarks) {
         return PriceHistoryEntry.builder()
                 .mrp(mrp)
                 .sellingPrice(sellingPrice)
-                .taxPercent(taxPercent)
                 .changedBy(user.getId())
                 .changedAt(at)
                 .remarks(remarks)
@@ -278,7 +273,6 @@ public class ProductServiceImpl implements ProductService {
                 .imageUrl(p.getImageUrl())
                 .mrp(p.getMrp())
                 .sellingPrice(p.getSellingPrice())
-                .taxPercent(p.getTaxPercent())
                 .priceHistory(includeHistory ? p.getPriceHistory() : null)
                 .status(p.getStatus())
                 .statusReason(includeHistory ? p.getStatusReason() : null)
@@ -298,7 +292,6 @@ public class ProductServiceImpl implements ProductService {
                 .packSize(p.getPackSize())
                 .mrp(p.getMrp())
                 .sellingPrice(p.getSellingPrice())
-                .taxPercent(p.getTaxPercent())
                 .imageUrl(p.getImageUrl())
                 .status(p.getStatus())
                 .updatedAt(p.getUpdatedAt())

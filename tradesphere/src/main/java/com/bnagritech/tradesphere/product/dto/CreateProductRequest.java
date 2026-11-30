@@ -60,9 +60,5 @@ public class CreateProductRequest {
     @DecimalMin(value = "0.01", message = "sellingPrice must be greater than zero")
     private BigDecimal sellingPrice;
 
-    @NotNull(message = "taxPercent is required")
-    @DecimalMin("0.0")
-    @DecimalMax("100.0")
-    private BigDecimal taxPercent;
 
 }

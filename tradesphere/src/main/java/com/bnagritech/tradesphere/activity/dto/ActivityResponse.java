@@ -37,7 +37,6 @@ public class ActivityResponse {
     private String venueAddress;
     private Double venueLatitude;
     private Double venueLongitude;
-    private String outletId;
     private String outletCode;
     private String outletName;
     private String territoryId;

@@ -14,7 +14,7 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 public class ActivitySaleItem {
 
-    private String productId;
+
     private String skuCode;
     private String productName;
     private Integer quantity;
