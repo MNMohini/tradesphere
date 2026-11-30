@@ -691,6 +691,9 @@ public class OrderServiceImpl implements OrderService {
             BigDecimal schemeDiscount = money(lookupSchemeDiscount(req.getSchemeId(), product, req.getQuantity()));
 
             BigDecimal taxable = money(gross.subtract(discount).subtract(schemeDiscount));
+            // Products have no tax rate yet, so tax is zero; the line total is taxable + tax
+            BigDecimal lineTax = BigDecimal.ZERO;
+            BigDecimal lineTotal = money(taxable.add(lineTax));
 
             items.add(OrderItems.builder()
                     .skuCode(product.skuCode())
@@ -701,12 +704,16 @@ public class OrderServiceImpl implements OrderService {
                     .sellingPrice(product.sellingPrice())
                     .discount(discount)
                     .taxableAmount(taxable)
+                    .taxAmount(lineTax)
+                    .totalAmount(lineTotal)
                     .schemeId(req.getSchemeId())
                     .build());
 
             subtotal = subtotal.add(gross);
             totalDiscount = totalDiscount.add(discount);
             totalScheme = totalScheme.add(schemeDiscount);
+            totalTax = totalTax.add(lineTax);
+            grandTotal = grandTotal.add(lineTotal);
         }
 
         if (items.isEmpty()) {
