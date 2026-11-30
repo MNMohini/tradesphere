@@ -34,7 +34,7 @@ public class Scheme {
 
     private LocalDate endDate;
 
-    private List<String> productIds;
+    private List<String> skuCode;
     private SchemeStatus status;
 
     private Instant createdAt;

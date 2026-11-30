@@ -27,7 +27,7 @@ public class SchemeResponse {
 
     private LocalDate endDate;
 
-    private List<String> productIds;
+    private List<String> skuCode;
 
     private SchemeStatus status;
 

@@ -31,7 +31,7 @@ public class SchemeRequest {
     @NotNull(message = "End date is required")
     private LocalDate endDate;
 
-    private List<String> productIds;
+    private List<String> skuCode;
 
     @NotNull(message = "Scheme status is required")
     private SchemeStatus status;

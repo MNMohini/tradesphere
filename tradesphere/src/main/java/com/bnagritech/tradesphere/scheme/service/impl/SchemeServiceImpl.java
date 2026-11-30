@@ -53,7 +53,7 @@ public class SchemeServiceImpl implements SchemeService {
                 .schemeType(request.getSchemeType())
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
-                .productIds(request.getProductIds())
+                .skuCode(request.getSkuCode())
                 .status(request.getStatus())
                 .createdAt(now)
                 .updatedAt(now)
@@ -97,7 +97,7 @@ public class SchemeServiceImpl implements SchemeService {
         scheme.setStartDate(request.getStartDate());
         scheme.setEndDate(request.getEndDate());
 
-        scheme.setProductIds(request.getProductIds());
+        scheme.setSkuCode(request.getSkuCode());
         scheme.setStatus(request.getStatus());
 
         scheme.setUpdatedAt(Instant.now());
@@ -210,7 +210,7 @@ public class SchemeServiceImpl implements SchemeService {
                 .schemeType(scheme.getSchemeType())
                 .startDate(scheme.getStartDate())
                 .endDate(scheme.getEndDate())
-                .productIds(scheme.getProductIds())
+                .skuCode(scheme.getSkuCode())
                 .status(scheme.getStatus())
                 .createdAt(scheme.getCreatedAt())
                 .updatedAt(scheme.getUpdatedAt())
