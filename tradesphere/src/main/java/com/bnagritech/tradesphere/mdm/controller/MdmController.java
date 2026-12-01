@@ -28,7 +28,7 @@ public class MdmController {
 
     private final MdmService mdmService;
 
-    // GET /api/mdm/templates/{entity}    
+    // GET /api/mdm/templates/{entity}
     @GetMapping("/templates/{entity}")
     public ResponseEntity<byte[]> downloadTemplate(
             @PathVariable String entity,
