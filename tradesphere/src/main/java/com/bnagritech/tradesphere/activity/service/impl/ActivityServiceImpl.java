@@ -78,7 +78,7 @@ public class ActivityServiceImpl implements ActivityService {
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final Duration MAX_CLOCK_SKEW = Duration.ofMinutes(10);
     private static final Duration MAX_OFFLINE_AGE = Duration.ofDays(3);
-    private static final Duration EDIT_WINDOW = Duration.ofHours(24);
+    private static final Duration EDIT_WINDOW = Duration.ofHours(48);
     private static final int DEFAULT_SEARCH_DAYS = 7;
     private static final int DEFAULT_SEARCH_LIMIT = 100;
     private static final int MAX_PLAN_DAYS_AHEAD = 60;
@@ -211,7 +211,7 @@ public class ActivityServiceImpl implements ActivityService {
     public ActivityResponse startActivity(String activityId, StartActivityRequest r, User actor) {
         Activity activity = loadOwned(activityId, actor);
         if (activity.getStatus() == ActivityStatus.IN_PROGRESS) {
-            return toResponse(activity);   // already started: this is a retry
+            return toResponse(activity);
         }
         if (activity.getStatus() != ActivityStatus.PLANNED) {
             throw badRequest("Only a PLANNED activity can be started. Current status: " + activity.getStatus());
@@ -239,7 +239,7 @@ public class ActivityServiceImpl implements ActivityService {
         Range range = checkRange(activity.getVenueLocation(), r.getLatitude(), r.getLongitude());
         GeoJsonPoint where = new GeoJsonPoint(r.getLongitude(), r.getLatitude());
         if (activity.getVenueLocation() == null) {
-            activity.setVenueLocation(where);   // no saved spot: remember where it was started
+            activity.setVenueLocation(where);
         }
 
         activity.setStatus(ActivityStatus.IN_PROGRESS);
@@ -595,19 +595,12 @@ public class ActivityServiceImpl implements ActivityService {
         }
         return overdue.size();
     }
-
-    // =====================================================================
     // Rules
-    // =====================================================================
 
     /** What the activity needs to know about the place. outlet is null when the venue is not an outlet. */
     private record Venue(VenueType type, Outlet outlet, String name, String address, GeoJsonPoint location) {
     }
 
-    /**
-     * OUTLET: the outlet must exist and be active; name and location come from the outlet master.
-     * Any other venue: a name is required and an outlet is not allowed.
-     */
     private Venue resolveVenue(VenueType type, String outletId, String venueName, String venueAddress,
                                Double latitude, Double longitude) {
         String id = blankToNull(outletId);
@@ -716,11 +709,6 @@ public class ActivityServiceImpl implements ActivityService {
         }
     }
 
-    /**
-     * visitId is optional (unless app.activity.require-visit=true for outlet activities). When given, the venue
-     * must be an outlet of that visit, the visit must belong to the caller and be IN_PROGRESS or COMPLETED.
-     * Accepts the visit number (VI000000001) or the Mongo id.
-     */
     private Visit resolveVisit(String activityNumber, Outlet outlet, User actor) {
         if (activityNumber== null || activityNumber.isBlank()) {
             if (requireVisit && outlet != null) {
@@ -830,10 +818,7 @@ public class ActivityServiceImpl implements ActivityService {
         String fy = String.format("%02d%02d", startYear % 100, (startYear + 1) % 100);
         return String.format("%s-%s-%06d", prefix, fy, sequenceGenerator.next(counter + "-" + fy));
     }
-
-    // =====================================================================
     // Permissions
-    // =====================================================================
 
     private void requireRecorder(User actor) {
         if (actor == null || !RECORDER_ROLES.contains(actor.getRole())) {

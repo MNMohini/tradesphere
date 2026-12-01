@@ -133,6 +133,12 @@ C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesp
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\imagekit\dto\MediaFolder.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\imagekit\dto\MediaRef.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\imagekit\service\ImageKitService.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\mdm\controller\MdmController.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\mdm\dto\MdmEntity.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\mdm\dto\MdmRowResult.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\mdm\dto\MdmUploadResponse.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\mdm\service\impl\MdmServiceImpl.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\mdm\service\MdmService.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\order\controller\OrderController.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\order\dto\CreateOrderRequest.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\order\dto\LocationDto.java
