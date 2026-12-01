@@ -233,9 +233,12 @@ C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesp
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\security\config\SecurityConfig.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\security\package-info.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\controller\TerritoryController.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\dto\TerritoryMigrationResponse.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\dto\TerritoryRequest.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\dto\TerritoryResponse.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\dto\TerritoryStateDto.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\model\Territory.java
+C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\model\TerritoryState.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\package-info.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\repository\TerritoryRepository.java
 C:\Users\mohini.BNAGRITECHLTD\OneDrive - B N AGRITECH LTD\Desktop\crmsfa\tradesphere\tradesphere\src\main\java\com\bnagritech\tradesphere\territory\service\impl\TerritoryServiceImpl.java

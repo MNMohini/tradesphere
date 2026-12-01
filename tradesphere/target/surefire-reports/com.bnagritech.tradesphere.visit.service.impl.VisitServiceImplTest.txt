@@ -1,4 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: com.bnagritech.tradesphere.visit.service.impl.VisitServiceImplTest
 -------------------------------------------------------------------------------
-Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.610 s -- in com.bnagritech.tradesphere.visit.service.impl.VisitServiceImplTest
+Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.659 s -- in com.bnagritech.tradesphere.visit.service.impl.VisitServiceImplTest

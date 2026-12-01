@@ -1,5 +1,6 @@
 package com.bnagritech.tradesphere.territory.controller;
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.territory.dto.TerritoryMigrationResponse;
 import com.bnagritech.tradesphere.territory.dto.TerritoryRequest;
 import com.bnagritech.tradesphere.territory.dto.TerritoryResponse;
 import com.bnagritech.tradesphere.territory.service.TerritoryService;
@@ -37,6 +38,13 @@ public class TerritoryController {
     public ResponseEntity<TerritoryResponse> updateTerritory(@PathVariable String territoryId, @Valid @RequestBody TerritoryRequest request) {
         return ResponseEntity.ok(territoryService.updateTerritory(territoryId, request));
     }
+    // POST /api/territory/migrate-states   (run once after deploying the nested states; safe to repeat)
+    @PostMapping("/migrate-states")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<TerritoryMigrationResponse> migrateLegacyStates() {
+        return ResponseEntity.ok(territoryService.migrateLegacyStates());
+    }
+
     @DeleteMapping("/del/{territoryId}")
     public ResponseEntity<String> deleteTerritory(@PathVariable String territoryId){
         territoryService.deleteTerritory(territoryId);

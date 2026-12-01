@@ -25,6 +25,7 @@ com\bnagritech\tradesphere\common\enums\LoginResult.class
 com\bnagritech\tradesphere\order\dto\TeamOrdersPageResponse$TeamOrdersPageResponseBuilder.class
 com\bnagritech\tradesphere\auth\dto\UserSearchRequest.class
 com\bnagritech\tradesphere\order\visibility\OrderTeamResolver.class
+com\bnagritech\tradesphere\territory\dto\TerritoryMigrationResponse$TerritoryMigrationResponseBuilder.class
 com\bnagritech\tradesphere\auth\dto\LoginHistoryResponse$LoginHistoryResponseBuilder.class
 com\bnagritech\tradesphere\auth\model\RefreshToken.class
 com\bnagritech\tradesphere\auth\dto\ImportUsersResponse.class
@@ -41,10 +42,13 @@ com\bnagritech\tradesphere\common\package-info.class
 com\bnagritech\tradesphere\auth\repository\UserRepositoryCustom.class
 com\bnagritech\tradesphere\order\repository\OrderMetrics.class
 com\bnagritech\tradesphere\auth\dto\RefreshTokenRequest.class
+com\bnagritech\tradesphere\territory\dto\TerritoryStateDto$TerritoryStateDtoBuilder.class
 com\bnagritech\tradesphere\order\service\impl\OrderServiceImpl$ProductPricing.class
 com\bnagritech\tradesphere\mdm\dto\MdmRowResult.class
 com\bnagritech\tradesphere\order\service\impl\OrderServiceImpl$TeamOrderQuery.class
 com\bnagritech\tradesphere\auth\dto\ChangePasswordRequest$ChangePasswordRequestBuilder.class
+com\bnagritech\tradesphere\territory\model\TerritoryState$TerritoryStateBuilder.class
+com\bnagritech\tradesphere\territory\model\TerritoryState.class
 com\bnagritech\tradesphere\auth\dto\MessageResponse$MessageResponseBuilder.class
 com\bnagritech\tradesphere\auth\dto\UpdateUserStatusRequest.class
 com\bnagritech\tradesphere\common\enums\UserRole$1.class
@@ -92,6 +96,7 @@ com\bnagritech\tradesphere\auth\service\JwtService$TokenData.class
 com\bnagritech\tradesphere\auth\dto\UserResponse$UserResponseBuilder.class
 com\bnagritech\tradesphere\auth\dto\UserSummaryResponse.class
 com\bnagritech\tradesphere\beat\dto\BeatAssignmentRequest.class
+com\bnagritech\tradesphere\territory\dto\TerritoryMigrationResponse.class
 com\bnagritech\tradesphere\auth\dto\RefreshTokenRequest$RefreshTokenRequestBuilder.class
 com\bnagritech\tradesphere\mdm\service\impl\MdmServiceImpl$Table.class
 com\bnagritech\tradesphere\visit\dto\VisitorAttendancePageResponse.class
@@ -99,6 +104,7 @@ com\bnagritech\tradesphere\auth\dto\MoveUserRequest$MoveUserRequestBuilder.class
 com\bnagritech\tradesphere\auth\repository\PasswordResetCodeRepository.class
 com\bnagritech\tradesphere\order\service\impl\OrderServiceImpl.class
 com\bnagritech\tradesphere\common\enums\UserRole.class
+com\bnagritech\tradesphere\territory\dto\TerritoryStateDto.class
 com\bnagritech\tradesphere\visit\dto\VisitorAttendanceSearchRequest$VisitorAttendanceSearchRequestBuilder.class
 com\bnagritech\tradesphere\common\exception\ApiError.class
 com\bnagritech\tradesphere\auth\dto\TempPasswordResponse$TempPasswordResponseBuilder.class
