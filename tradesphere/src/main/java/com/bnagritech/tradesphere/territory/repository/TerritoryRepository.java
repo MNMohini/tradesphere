@@ -14,6 +14,6 @@ public interface TerritoryRepository extends MongoRepository<Territory,String> {
     Optional<Territory> findByTerritoryNameIgnoreCase(String territoryName);
     boolean existsByBeatIdContaining(String beatId);
     boolean existsByStateIn(String states);
-
+    boolean existsByDistrictIn(String district);
     boolean existsByCityIn(String cities);
 }

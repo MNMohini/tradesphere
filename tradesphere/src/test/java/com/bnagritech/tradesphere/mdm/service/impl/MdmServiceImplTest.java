@@ -4,7 +4,6 @@ import com.bnagritech.tradesphere.auth.dto.CreateUserRequest;
 import com.bnagritech.tradesphere.beat.dto.BeatsRequest;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.beat.service.BeatService;
-import com.bnagritech.tradesphere.common.enums.BeatStatus;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.product.dto.CreateProductRequest;
 import com.bnagritech.tradesphere.product.repository.ProductRepository;

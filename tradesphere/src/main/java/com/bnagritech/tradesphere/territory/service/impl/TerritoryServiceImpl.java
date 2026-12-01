@@ -69,6 +69,15 @@ public class TerritoryServiceImpl implements TerritoryService {
             }
         }
 
+        List<String> districts = request.getDistrict()!= null ? request.getDistrict(): new ArrayList<>();
+        Set<String> uniqueDis = new HashSet<>();
+        for (String district : districts) {
+            if (!uniqueDis.add(district)) {
+                throw new ResourceAlreadyExistsException("Duplicate districts in request: " + district);}
+            if (territoryRepository.existsByStateIn(district)) {
+                throw new ResourceAlreadyExistsException("Districts " + district + " is already assigned to another territory");
+            }
+        }
             Territory territory = Territory.builder()
                 .territoryId(request.getTerritoryId())
                 .territoryName(request.getTerritoryName())
@@ -79,6 +88,9 @@ public class TerritoryServiceImpl implements TerritoryService {
                 .city(request.getCity() != null
                         ? new ArrayList<>(request.getCity())
                         : new ArrayList<>())
+                    .district(request.getDistrict() != null
+                            ? new ArrayList<>(request.getDistrict())
+                            : new ArrayList<>())
                     .createdAt(LocalDateTime.now())
                     .updatedAt(Instant.now())
                 .build();
@@ -145,6 +157,7 @@ public class TerritoryServiceImpl implements TerritoryService {
                             : new ArrayList<>());
             territory.setState(new ArrayList<>(request.getState()));
             territory.setCity(new ArrayList<>(request.getCity()));
+            territory.setDistrict(new ArrayList<>(request.getDistrict()));
             territory.setUpdatedAt(Instant.now());
 
             Territory updatedTerritory = territoryRepository.save(territory);
@@ -167,6 +180,7 @@ public class TerritoryServiceImpl implements TerritoryService {
                 .state(territory.getState())
                 .beatId(territory.getBeatId())
                 .city(territory.getCity())
+                .district(territory.getDistrict())
                 .build();
     }
 }

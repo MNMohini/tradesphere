@@ -25,6 +25,7 @@ public class Territory {
     private List<String> beatId;
     private List<String> state;
     private List<String> city;
+    private List<String> district;
     private LocalDateTime createdAt;
     private Instant updatedAt;
     private String updatedBy;

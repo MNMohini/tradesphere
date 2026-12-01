@@ -16,8 +16,7 @@ public class TerritoryResponse {
     private String territoryName;
     private List<String> beatId;
     private List<String> state;
+    private List<String> district;
     private List<String> city;
-    private Instant updateAt;
-    private LocalDateTime createAt;
 
 }
