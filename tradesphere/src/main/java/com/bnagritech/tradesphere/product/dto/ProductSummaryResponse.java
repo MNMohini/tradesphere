@@ -25,6 +25,7 @@ public class ProductSummaryResponse {
     private ProductUnit unit;
     private String packSize;
     private BigDecimal mrp;
+    private String unitPerCase;
     private BigDecimal sellingPrice;
     private BigDecimal gstPercent;
     private String packaging;

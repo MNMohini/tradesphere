@@ -52,6 +52,7 @@ public class Product {
     private String packSize;          // text such as "500 ml" or "50 kg"
     private String packaging;         // packaging type, named as in the Packaging master (e.g. "Bottle")
     private String hsnCode;
+    private String unitPerCase;
     private String imageUrl;
 
     // ---- Prices (per unit) ----

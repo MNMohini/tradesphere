@@ -44,7 +44,7 @@ public class CreateProductRequest {
 
     @Size(max = 50)
     private String packSize;
-
+    private String unitPerCase;
     @Pattern(regexp = "^[0-9]{4,8}$", message = "HSN_Code must be 4 to 8 digits")
     private String hsnCode;
 

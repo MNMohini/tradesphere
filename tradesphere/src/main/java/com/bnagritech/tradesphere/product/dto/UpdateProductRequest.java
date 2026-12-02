@@ -43,7 +43,7 @@ public class UpdateProductRequest {
 
     @Pattern(regexp = "^[0-9]{4,8}$", message = "HSN_Code must be 4 to 8 digits")
     private String hsnCode;
-
+    private String unitPerCase;
     @Size(max = 500)
     private String imageUrl;
 

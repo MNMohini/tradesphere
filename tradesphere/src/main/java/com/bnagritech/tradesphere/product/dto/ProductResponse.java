@@ -34,7 +34,7 @@ public class ProductResponse {
     private BigDecimal sellingPrice;
     private BigDecimal gstPercent;
     private String packaging;
-
+    private String unitPerCase;
     // Only filled for users who manage the catalogue
     private List<PriceHistoryEntry> priceHistory;
 
