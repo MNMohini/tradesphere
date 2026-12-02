@@ -5,6 +5,13 @@ import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.common.enums.ProductStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
+import com.bnagritech.tradesphere.brand.model.Brand;
+import com.bnagritech.tradesphere.brand.repository.BrandRepository;
+import com.bnagritech.tradesphere.category.model.Category;
+import com.bnagritech.tradesphere.category.repository.CategoryRepository;
+import com.bnagritech.tradesphere.common.enums.ActiveStatus;
+import com.bnagritech.tradesphere.packaging.model.Packaging;
+import com.bnagritech.tradesphere.packaging.repository.PackagingRepository;
 import com.bnagritech.tradesphere.product.dto.CreateProductRequest;
 import com.bnagritech.tradesphere.product.dto.ProductResponse;
 import com.bnagritech.tradesphere.product.dto.ProductSummaryResponse;
@@ -42,6 +49,9 @@ public class ProductServiceImpl implements ProductService {
     private static final Set<UserRole> MANAGE_ROLES = EnumSet.of(UserRole.ADMIN, UserRole.NATIONAL_HEAD);
 
     private final ProductRepository productRepository;
+    private final PackagingRepository packagingRepository;
+    private final BrandRepository brandRepository;
+    private final CategoryRepository categoryRepository;
     // Create / update
     @Override
     public ProductResponse createProduct(CreateProductRequest request, User currentUser) {
@@ -61,14 +71,16 @@ public class ProductServiceImpl implements ProductService {
                 .skuCode(sku)
                 .name(request.getName().trim())
                 .description(request.getDescription())
-                .brand(blankToNull(request.getBrand()))
-                .category(request.getCategory().trim())
+                .brand(resolveBrand(request.getBrand()))
+                .category(resolveCategory(request.getCategory()))
                 .unit(request.getUnit())
                 .packSize(request.getPackSize())
+                .packaging(resolvePackaging(request.getPackaging()))
                 .hsnCode(request.getHsnCode())
                 .imageUrl(request.getImageUrl())
                 .mrp(mrp)
                 .sellingPrice(sellingPrice)
+                .gstPercent(scale2(request.getGstPercent()))
                 .status(ProductStatus.ACTIVE)
                 .createdBy(currentUser.getUsername())
                 .updatedBy(currentUser.getUsername())
@@ -99,19 +111,25 @@ public class ProductServiceImpl implements ProductService {
             if (request.getCategory().isBlank()) {
                 throw badRequest("category cannot be blank");
             }
-            product.setCategory(request.getCategory().trim());
+            product.setCategory(resolveCategory(request.getCategory()));
         }
         if (request.getDescription() != null) {
             product.setDescription(request.getDescription());
         }
         if (request.getBrand() != null) {
-            product.setBrand(blankToNull(request.getBrand()));
+            product.setBrand(resolveBrand(request.getBrand()));
         }
         if (request.getUnit() != null) {
             product.setUnit(request.getUnit());
         }
         if (request.getPackSize() != null) {
             product.setPackSize(request.getPackSize());
+        }
+        if (request.getPackaging() != null) {
+            product.setPackaging(resolvePackaging(request.getPackaging()));
+        }
+        if (request.getGstPercent() != null) {
+            product.setGstPercent(scale2(request.getGstPercent()));
         }
         if (request.getHsnCode() != null) {
             product.setHsnCode(request.getHsnCode());
@@ -270,9 +288,11 @@ public class ProductServiceImpl implements ProductService {
                 .unit(p.getUnit())
                 .packSize(p.getPackSize())
                 .hsnCode(p.getHsnCode())
+                .packaging(p.getPackaging())
                 .imageUrl(p.getImageUrl())
                 .mrp(p.getMrp())
                 .sellingPrice(p.getSellingPrice())
+                .gstPercent(p.getGstPercent())
                 .priceHistory(includeHistory ? p.getPriceHistory() : null)
                 .status(p.getStatus())
                 .statusReason(includeHistory ? p.getStatusReason() : null)
@@ -290,8 +310,10 @@ public class ProductServiceImpl implements ProductService {
                 .category(p.getCategory())
                 .unit(p.getUnit())
                 .packSize(p.getPackSize())
+                .packaging(p.getPackaging())
                 .mrp(p.getMrp())
                 .sellingPrice(p.getSellingPrice())
+                .gstPercent(p.getGstPercent())
                 .imageUrl(p.getImageUrl())
                 .status(p.getStatus())
                 .updatedAt(p.getUpdatedAt())
@@ -301,6 +323,48 @@ public class ProductServiceImpl implements ProductService {
     // =====================================================================
     // Small helpers
     // =====================================================================
+
+    /**
+     * Brand must be an ACTIVE brand in the Brand master (matched by name, ignoring case).
+     * Brand is optional: a blank value means no brand. The stored value is the master's exact name.
+     */
+    private String resolveBrand(String brand) {
+        if (brand == null || brand.isBlank()) {
+            return null;
+        }
+        return brandRepository.findByBrandNameIgnoreCase(brand.trim())
+                .filter(b -> b.getStatus() == ActiveStatus.ACTIVE)
+                .map(Brand::getBrandName)
+                .orElseThrow(() -> badRequest("Brand not found or inactive: " + brand.trim()
+                        + ". Add it in the Brand master first."));
+    }
+
+    /**
+     * Category is required and must be an ACTIVE category in the Category master
+     * (matched by name, ignoring case). The stored value is the master's exact name.
+     */
+    private String resolveCategory(String category) {
+        return categoryRepository.findByNameIgnoreCase(category.trim())
+                .filter(c -> c.getStatus() == ActiveStatus.ACTIVE)
+                .map(Category::getName)
+                .orElseThrow(() -> badRequest("Category not found or inactive: " + category.trim()
+                        + ". Add it in the Category master first."));
+    }
+
+    /** Packaging must be a name from the Packaging master. A blank value means no packaging. */
+    private String resolvePackaging(String packaging) {
+        if (packaging == null || packaging.isBlank()) {
+            return null;
+        }
+        return packagingRepository.findByNameIgnoreCase(packaging.trim())
+                .map(Packaging::getName)
+                .orElseThrow(() -> badRequest("Packaging not found: " + packaging.trim()
+                        + ". Add it in the Packaging master first."));
+    }
+
+    private BigDecimal scale2(BigDecimal value) {
+        return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+    }
 
     private String normalizeSku(String sku) {
         return sku == null ? "" : sku.trim().toUpperCase(Locale.ROOT);

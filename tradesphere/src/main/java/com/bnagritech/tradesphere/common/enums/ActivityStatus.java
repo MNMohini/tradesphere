@@ -1,6 +1,8 @@
 package com.bnagritech.tradesphere.common.enums;
 
-public enum ActivityStatus {
+public enum
+
+ActivityStatus {
     PLANNED,      // planned for a day and a place, not started yet
     IN_PROGRESS,  // started at the venue; orders and sales can be recorded
     SUBMITTED,    // finished with photos, waiting for a manager

@@ -60,5 +60,14 @@ public class CreateProductRequest {
     @DecimalMin(value = "0.01", message = "sellingPrice must be greater than zero")
     private BigDecimal sellingPrice;
 
+    // GST rate in percent, for example 18. Optional.
+    @DecimalMin(value = "0.00", message = "gstPercent cannot be negative")
+    @DecimalMax(value = "100.00", message = "gstPercent cannot be above 100")
+    private BigDecimal gstPercent;
+
+    // Packaging type, named as in the Packaging master. Optional.
+    @Size(max = 100)
+    private String packaging;
+
 
 }

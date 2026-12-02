@@ -50,13 +50,14 @@ public class Product {
     private String category;
     private ProductUnit unit;
     private String packSize;          // text such as "500 ml" or "50 kg"
+    private String packaging;         // packaging type, named as in the Packaging master (e.g. "Bottle")
     private String hsnCode;
     private String imageUrl;
 
     // ---- Prices (per unit) ----
     private BigDecimal mrp;           // printed maximum retail price, tax included
     private BigDecimal sellingPrice;  // price to the outlet BEFORE tax; orders add tax on top of this
-
+    private BigDecimal gstPercent;
     @Builder.Default
     private List<PriceHistoryEntry> priceHistory = new ArrayList<>();
 

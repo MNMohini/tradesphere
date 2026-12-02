@@ -1,4 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest
 -------------------------------------------------------------------------------
-Tests run: 22, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.955 s -- in com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest
+Tests run: 22, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 7.665 s -- in com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest

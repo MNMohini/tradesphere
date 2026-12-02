@@ -26,6 +26,8 @@ public class ProductSummaryResponse {
     private String packSize;
     private BigDecimal mrp;
     private BigDecimal sellingPrice;
+    private BigDecimal gstPercent;
+    private String packaging;
     private String imageUrl;
     private ProductStatus status;
     private Instant updatedAt;

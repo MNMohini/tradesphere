@@ -1,8 +1,12 @@
 com\bnagritech\tradesphere\mdm\service\impl\MdmServiceImplTest.class
 com\bnagritech\tradesphere\beat\service\impl\BeatServiceImplTest.class
 com\bnagritech\tradesphere\order\repository\OrderRepositoryImplTest.class
+com\bnagritech\tradesphere\packaging\service\impl\PackagingServiceImplTest.class
 com\bnagritech\tradesphere\order\visibility\OrderTeamResolverTest.class
+com\bnagritech\tradesphere\product\service\impl\ProductServiceImplTest.class
 com\bnagritech\tradesphere\territory\service\impl\TerritoryServiceImplTest.class
 com\bnagritech\tradesphere\auth\service\impl\UserServiceImplTest.class
+com\bnagritech\tradesphere\brand\service\impl\BrandServiceImplTest.class
+com\bnagritech\tradesphere\category\service\impl\CategoryServiceImplTest.class
 com\bnagritech\tradesphere\visit\service\impl\VisitServiceImplTest.class
 com\fmgc\TradeSphereApplicationTests.class

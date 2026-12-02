@@ -1,6 +1,9 @@
 package com.bnagritech.tradesphere.product.dto;
 
 import com.bnagritech.tradesphere.common.enums.ProductStatus;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import java.math.BigDecimal;
 import com.bnagritech.tradesphere.common.enums.ProductUnit;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -43,6 +46,15 @@ public class UpdateProductRequest {
 
     @Size(max = 500)
     private String imageUrl;
+
+    // GST rate in percent. Only changed when sent.
+    @DecimalMin(value = "0.00", message = "gstPercent cannot be negative")
+    @DecimalMax(value = "100.00", message = "gstPercent cannot be above 100")
+    private BigDecimal gstPercent;
+
+    // Packaging type from the Packaging master. Only changed when sent; an empty value removes it.
+    @Size(max = 100)
+    private String packaging;
 
     @NotNull(message = "status is required")
     private ProductStatus status;
