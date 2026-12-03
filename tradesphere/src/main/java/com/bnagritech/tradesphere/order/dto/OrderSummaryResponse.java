@@ -22,6 +22,8 @@ public class OrderSummaryResponse {
     private String orderNumber;
     private String outletCode;
     private String outletName;
+    private String distributorId;
+    private String distributorName;
     private String createdBy;
     private String createdByName;
     private String createdByRole;

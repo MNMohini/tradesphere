@@ -30,6 +30,8 @@ public class OrderResponse {
 
     private String outletCode;
     private String outletName;
+    private String distributorId;
+    private String distributorName;
     private String visitId;
     private String beatId;
 

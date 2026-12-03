@@ -35,6 +35,8 @@ import com.bnagritech.tradesphere.order.visibility.OrderTeamResolver.TeamTree;
 import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
+import com.bnagritech.tradesphere.distributor.model.Distributor;
+import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
 import com.bnagritech.tradesphere.product.repository.ProductRepository;
 import com.bnagritech.tradesphere.visit.repository.VisitRepository;
 import jakarta.validation.ConstraintViolation;
@@ -100,6 +102,7 @@ public class OrderServiceImpl implements OrderService {
     private final ProductRepository productRepository;
     private final VisitRepository visitRepository;
     private final OrderTeamResolver orderTeamResolver;
+    private final DistributorRepository distributorRepository;
     // =====================================================================
     // Create / preview / update
     // =====================================================================
@@ -550,7 +553,9 @@ public class OrderServiceImpl implements OrderService {
             throw badRequest("orderDate is in the future. Check the device clock.");
         }
 
-        String outletName = loadOutletName(request.getOutletCode());
+        Outlet outlet = loadActiveOutlet(request.getOutletCode());
+        String outletName = outlet.getName();
+        Distributor distributor = resolveDistributor(outlet);
         VisitInfo visit = resolveVisit(request, user);
         String beatId = (visit != null && visit.beatId() != null) ? visit.beatId() : request.getBeatId();
         PricedBasket basket = priceItems(request.getItems(), true, null);
@@ -575,6 +580,8 @@ public class OrderServiceImpl implements OrderService {
                 .clientOrderId(request.getClientOrderId())
                 .outletCode(request.getOutletCode())
                 .outletName(outletName)
+                .distributorId(distributor != null ? distributor.getDistributorId() : null)
+                .distributorName(distributor != null ? distributor.getDistributorName() : null)
                 .visitId(visit != null ? visit.visitId() : null)   // always the VI number
                 .beatId(beatId)
                 .createdBy(user.getId())
@@ -752,10 +759,31 @@ public class OrderServiceImpl implements OrderService {
     private record VisitInfo(String visitId, List<String> outletIds, String userId, String beatId) {
     }
     private String loadOutletName(String outletId) {
+        return loadActiveOutlet(outletId).getName();
+    }
+
+    private Outlet loadActiveOutlet(String outletId) {
         return outletRepository.findById(outletId)
                 .filter(o -> o.getStatus() == OutletStatus.ACTIVE)
-                .map(Outlet::getName)
                 .orElseThrow(() -> notFound("Outlet not found or not active: " + outletId));
+    }
+
+    /**
+     * The distributor that fulfils orders for this outlet: the one whose associatedOutlets holds the
+     * outlet's code. Returns null when no distributor serves the outlet, so the order is still created.
+     */
+    private Distributor resolveDistributor(Outlet outlet) {
+        if (outlet.getOutletCode() == null) {
+            return null;
+        }
+        List<Distributor> matches = distributorRepository.findByAssociatedOutletsContaining(outlet.getOutletCode());
+        if (matches.size() > 1) {
+            log.warn("Outlet {} is linked to {} distributors; using the first by distributorId",
+                    outlet.getOutletCode(), matches.size());
+        }
+        return matches.stream()
+                .min(Comparator.comparing(Distributor::getDistributorId))
+                .orElse(null);
     }
     /** Return the visit, or null if it does not exist. */
     private VisitInfo loadVisit(String visitId) {
@@ -1026,6 +1054,8 @@ public class OrderServiceImpl implements OrderService {
                 .orderNumber(order.getOrderNumber())
                 .outletCode(order.getOutletCode())
                 .outletName(order.getOutletName())
+                .distributorId(order.getDistributorId())
+                .distributorName(order.getDistributorName())
                 .createdBy(order.getCreatedBy())
                 .createdByName(creator != null && creator.getFullName() != null
                         ? creator.getFullName() : order.getCreatedByName())
@@ -1076,6 +1106,8 @@ public class OrderServiceImpl implements OrderService {
                 .clientOrderId(order.getClientOrderId())
                 .outletCode(order.getOutletCode())
                 .outletName(order.getOutletName())
+                .distributorId(order.getDistributorId())
+                .distributorName(order.getDistributorName())
                 .visitId(order.getVisitId())
                 .beatId(order.getBeatId())
                 .createdBy(order.getCreatedBy())
@@ -1106,6 +1138,8 @@ public class OrderServiceImpl implements OrderService {
                 .orderNumber(order.getOrderNumber())
                 .outletCode(order.getOutletCode())
                 .outletName(order.getOutletName())
+                .distributorId(order.getDistributorId())
+                .distributorName(order.getDistributorName())
                 .createdBy(order.getCreatedBy())
                 .createdByName(order.getCreatedByName())
                 .orderDate(order.getOrderDate())

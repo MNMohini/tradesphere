@@ -47,6 +47,9 @@ public class Order {
     // ---- Who, where, when ----
     private String outletCode;
     private String outletName;          // snapshot at order time
+    // Distributor that fulfils this order: the one serving the outlet at order time (null if none)
+    private String distributorId;
+    private String distributorName;     // snapshot at order time
     private String visitId;
     private String beatId;
     private String territoryId;
