@@ -8,6 +8,12 @@ import com.bnagritech.tradesphere.auth.service.UserService;
 import com.bnagritech.tradesphere.beat.dto.BeatsRequest;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.beat.service.BeatService;
+import com.bnagritech.tradesphere.distributor.dto.DistributorRequest;
+import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
+import com.bnagritech.tradesphere.distributor.service.DistributorService;
+import com.bnagritech.tradesphere.warehouse.dto.WarehouseRequest;
+import com.bnagritech.tradesphere.warehouse.repository.WarehouseRepository;
+import com.bnagritech.tradesphere.warehouse.service.WarehouseService;
 import com.bnagritech.tradesphere.common.enums.BeatDay;
 import com.bnagritech.tradesphere.common.enums.BeatFrequency;
 import com.bnagritech.tradesphere.common.enums.BeatStatus;
@@ -162,6 +168,34 @@ public class MdmServiceImpl implements MdmService {
             new String[]{"beatStatus", "Optional", "One of: " + allowed(BeatStatus.class)
                     + ". Defaults to ACTIVE."});
 
+    // ---- Distributor columns (names match DistributorRequest) ----
+    private static final List<String> DISTRIBUTOR_HEADERS = List.of(
+            "distributorId", "distributorName", "address", "associatedOutlets");
+
+    private static final List<String> DISTRIBUTOR_REQUIRED_HEADERS = List.of("distributorId", "distributorName");
+
+    private static final List<String[]> DISTRIBUTOR_GUIDE = List.of(
+            new String[]{"distributorId", "Required", "2 to 30 characters: letters, digits, _ or -. Must be unique. "
+                    + "Stored in capitals and cannot be changed later."},
+            new String[]{"distributorName", "Required", "Distributor name, up to 100 characters. Must be unique."},
+            new String[]{"address", "Optional", "Address, up to 300 characters."},
+            new String[]{"associatedOutlets", "Optional", "Outlet codes separated by commas, for example "
+                    + "OUT-000001,OUT-000002. Every outlet must already exist."});
+
+    // ---- Warehouse columns (names match WarehouseRequest) ----
+    private static final List<String> WAREHOUSE_HEADERS = List.of(
+            "warehouseId", "warehouseName", "address", "associatedDistributors");
+
+    private static final List<String> WAREHOUSE_REQUIRED_HEADERS = List.of("warehouseId", "warehouseName");
+
+    private static final List<String[]> WAREHOUSE_GUIDE = List.of(
+            new String[]{"warehouseId", "Required", "2 to 30 characters: letters, digits, _ or -. Must be unique. "
+                    + "Stored in capitals and cannot be changed later."},
+            new String[]{"warehouseName", "Required", "Warehouse name, up to 100 characters. Must be unique."},
+            new String[]{"address", "Optional", "Address, up to 300 characters."},
+            new String[]{"associatedDistributors", "Optional", "Distributor IDs separated by commas, for example "
+                    + "DST-001,DST-002. Every distributor must already exist."});
+
     private final OutletService outletService;
     private final OutletRepository outletRepository;
     private final UserService userService;
@@ -172,6 +206,10 @@ public class MdmServiceImpl implements MdmService {
     private final BeatRepository beatRepository;
     private final TerritoryRepository territoryRepository;
     private final Validator validator;
+    private final DistributorService distributorService;
+    private final DistributorRepository distributorRepository;
+    private final WarehouseService warehouseService;
+    private final WarehouseRepository warehouseRepository;
 
     // =====================================================================
     // Template
@@ -255,6 +293,8 @@ public class MdmServiceImpl implements MdmService {
             case USER -> processUsers(table, dryRun, actor);
             case PRODUCT -> processProducts(table, dryRun, actor);
             case BEAT -> processBeats(table, dryRun, actor);
+            case DISTRIBUTOR -> processDistributors(table, dryRun, actor);
+            case WAREHOUSE -> processWarehouses(table, dryRun, actor);
         };
 
         int passed = (int) rows.stream()
@@ -455,6 +495,8 @@ public class MdmServiceImpl implements MdmService {
             case USER -> USER_HEADERS;
             case PRODUCT -> PRODUCT_HEADERS;
             case BEAT -> BEAT_HEADERS;
+            case DISTRIBUTOR -> DISTRIBUTOR_HEADERS;
+            case WAREHOUSE -> WAREHOUSE_HEADERS;
         };
     }
 
@@ -464,6 +506,8 @@ public class MdmServiceImpl implements MdmService {
             case USER -> USER_REQUIRED_HEADERS;
             case PRODUCT -> PRODUCT_REQUIRED_HEADERS;
             case BEAT -> BEAT_REQUIRED_HEADERS;
+            case DISTRIBUTOR -> DISTRIBUTOR_REQUIRED_HEADERS;
+            case WAREHOUSE -> WAREHOUSE_REQUIRED_HEADERS;
         };
     }
 
@@ -473,6 +517,8 @@ public class MdmServiceImpl implements MdmService {
             case USER -> USER_GUIDE;
             case PRODUCT -> PRODUCT_GUIDE;
             case BEAT -> BEAT_GUIDE;
+            case DISTRIBUTOR -> DISTRIBUTOR_GUIDE;
+            case WAREHOUSE -> WAREHOUSE_GUIDE;
         };
     }
 
@@ -595,6 +641,145 @@ public class MdmServiceImpl implements MdmService {
         for (String outletCode : request.getOutletIds()) {
             if (outletRepository.findByOutletCode(outletCode).isEmpty()) {
                 throw badRequest("Outlet not found: " + outletCode);
+            }
+        }
+    }
+
+    // ---- Distributors --------------------------------------------------
+
+    private List<MdmRowResult> processDistributors(Table table, boolean dryRun, User actor) {
+        List<MdmRowResult> results = new ArrayList<>();
+        Set<String> idsInFile = new HashSet<>();
+        Set<String> namesInFile = new HashSet<>();
+
+        for (Row row : table.rows()) {
+            int excelRow = row.getRowNum() + 1;
+            String idText = text(table, row, "distributorId");
+            try {
+                if (idText == null) {
+                    throw badRequest("distributorId is required");
+                }
+                DistributorRequest request = DistributorRequest.builder()
+                        .distributorId(idText)
+                        .distributorName(text(table, row, "distributorName"))
+                        .address(text(table, row, "address"))
+                        .associatedOutlets(splitList(text(table, row, "associatedOutlets")))
+                        .build();
+                requireValid(request);
+                if (request.getDistributorName() == null) {
+                    throw badRequest("distributorName is required");
+                }
+
+                // IDs are stored in capitals, so compare them that way
+                String id = upperOrNull(idText);
+                if (!idsInFile.add(id)) {
+                    throw badRequest("distributorId " + id + " appears more than once in the file");
+                }
+                if (!namesInFile.add(lower(request.getDistributorName()))) {
+                    throw badRequest("distributorName " + request.getDistributorName()
+                            + " appears more than once in the file");
+                }
+
+                if (dryRun) {
+                    if (distributorRepository.existsByDistributorId(id)) {
+                        throw badRequest("Distributor ID already exists: " + id);
+                    }
+                    if (distributorRepository.existsByDistributorNameIgnoreCase(request.getDistributorName())) {
+                        throw badRequest("Distributor name already exists: " + request.getDistributorName());
+                    }
+                    requireOutletsExist(request.getAssociatedOutlets());
+                    results.add(result(excelRow, id, MdmRowResult.Status.VALID, "Ready to import"));
+                } else {
+                    // Same service call as the distributor API, so the same rules apply
+                    distributorService.createDistributor(request, actor);
+                    results.add(result(excelRow, id, MdmRowResult.Status.CREATED, "Distributor created"));
+                }
+            } catch (ResponseStatusException e) {
+                results.add(result(excelRow, upperOrNull(idText), failureStatus(dryRun), e.getReason()));
+            } catch (RuntimeException e) {
+                log.error("Unexpected error while importing distributor row {}", excelRow, e);
+                results.add(result(excelRow, upperOrNull(idText), failureStatus(dryRun),
+                        "Unexpected error. Please retry."));
+            }
+        }
+        return results;
+    }
+
+    /** Every outlet code must match an existing outlet. */
+    private void requireOutletsExist(List<String> outletCodes) {
+        for (String outletCode : outletCodes) {
+            if (outletRepository.findByOutletCode(outletCode).isEmpty()) {
+                throw badRequest("Outlet not found: " + outletCode);
+            }
+        }
+    }
+
+    // ---- Warehouses ----------------------------------------------------
+
+    private List<MdmRowResult> processWarehouses(Table table, boolean dryRun, User actor) {
+        List<MdmRowResult> results = new ArrayList<>();
+        Set<String> idsInFile = new HashSet<>();
+        Set<String> namesInFile = new HashSet<>();
+
+        for (Row row : table.rows()) {
+            int excelRow = row.getRowNum() + 1;
+            String idText = text(table, row, "warehouseId");
+            try {
+                if (idText == null) {
+                    throw badRequest("warehouseId is required");
+                }
+                WarehouseRequest request = WarehouseRequest.builder()
+                        .warehouseId(idText)
+                        .warehouseName(text(table, row, "warehouseName"))
+                        .address(text(table, row, "address"))
+                        .associatedDistributors(splitList(text(table, row, "associatedDistributors")))
+                        .build();
+                requireValid(request);
+                if (request.getWarehouseName() == null) {
+                    throw badRequest("warehouseName is required");
+                }
+
+                // IDs are stored in capitals, so compare them that way
+                String id = upperOrNull(idText);
+                if (!idsInFile.add(id)) {
+                    throw badRequest("warehouseId " + id + " appears more than once in the file");
+                }
+                if (!namesInFile.add(lower(request.getWarehouseName()))) {
+                    throw badRequest("warehouseName " + request.getWarehouseName()
+                            + " appears more than once in the file");
+                }
+
+                if (dryRun) {
+                    if (warehouseRepository.existsByWarehouseId(id)) {
+                        throw badRequest("Warehouse ID already exists: " + id);
+                    }
+                    if (warehouseRepository.existsByWarehouseNameIgnoreCase(request.getWarehouseName())) {
+                        throw badRequest("Warehouse name already exists: " + request.getWarehouseName());
+                    }
+                    requireDistributorsExist(request.getAssociatedDistributors());
+                    results.add(result(excelRow, id, MdmRowResult.Status.VALID, "Ready to import"));
+                } else {
+                    // Same service call as the warehouse API, so the same rules apply
+                    warehouseService.createWarehouse(request, actor);
+                    results.add(result(excelRow, id, MdmRowResult.Status.CREATED, "Warehouse created"));
+                }
+            } catch (ResponseStatusException e) {
+                results.add(result(excelRow, upperOrNull(idText), failureStatus(dryRun), e.getReason()));
+            } catch (RuntimeException e) {
+                log.error("Unexpected error while importing warehouse row {}", excelRow, e);
+                results.add(result(excelRow, upperOrNull(idText), failureStatus(dryRun),
+                        "Unexpected error. Please retry."));
+            }
+        }
+        return results;
+    }
+
+    /** Every distributor ID must match an existing distributor. IDs are stored in capitals. */
+    private void requireDistributorsExist(List<String> distributorIds) {
+        for (String distributorId : distributorIds) {
+            String id = upperOrNull(distributorId);
+            if (distributorRepository.findByDistributorId(id).isEmpty()) {
+                throw badRequest("Distributor not found: " + id);
             }
         }
     }

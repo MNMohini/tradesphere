@@ -4,6 +4,7 @@ com\bnagritech\tradesphere\order\visibility\OrderTeamResolverTest.class
 com\bnagritech\tradesphere\auth\service\impl\UserServiceImplTest.class
 com\bnagritech\tradesphere\brand\service\impl\BrandServiceImplTest.class
 com\bnagritech\tradesphere\distributor\service\impl\DistributorServiceImplTest.class
+com\bnagritech\tradesphere\mdm\service\impl\MdmDistributorWarehouseTest.class
 com\fmgc\TradeSphereApplicationTests.class
 com\bnagritech\tradesphere\order\service\impl\OrderServiceImplDistributorTest.class
 com\bnagritech\tradesphere\order\repository\OrderRepositoryImplTest.class

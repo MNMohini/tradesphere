@@ -10,7 +10,9 @@ public enum MdmEntity {
     OUTLET,
     USER,
     PRODUCT,
-    BEAT;
+    BEAT,
+    DISTRIBUTOR,
+    WAREHOUSE;
 
     public static MdmEntity parse(String value) {
         if (value != null) {
@@ -21,6 +23,6 @@ public enum MdmEntity {
             }
         }
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "Unknown entity: " + value + ". Use only OUTLET, USER, PRODUCT and BEAT.");
+                "Unknown entity: " + value + ". Use only OUTLET, USER, PRODUCT, BEAT, DISTRIBUTOR and WAREHOUSE.");
     }
 }

@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.bnagritech.tradesphere.mdm.service.impl.MdmDistributorWarehouseTest
+-------------------------------------------------------------------------------
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.824 s -- in com.bnagritech.tradesphere.mdm.service.impl.MdmDistributorWarehouseTest

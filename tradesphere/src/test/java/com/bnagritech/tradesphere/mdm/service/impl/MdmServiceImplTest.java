@@ -4,6 +4,10 @@ import com.bnagritech.tradesphere.auth.dto.CreateUserRequest;
 import com.bnagritech.tradesphere.beat.dto.BeatsRequest;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.beat.service.BeatService;
+import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
+import com.bnagritech.tradesphere.distributor.service.DistributorService;
+import com.bnagritech.tradesphere.warehouse.repository.WarehouseRepository;
+import com.bnagritech.tradesphere.warehouse.service.WarehouseService;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.product.dto.CreateProductRequest;
 import com.bnagritech.tradesphere.product.repository.ProductRepository;
@@ -85,6 +89,14 @@ class MdmServiceImplTest {
     private BeatRepository beatRepository;
     @Mock
     private TerritoryRepository territoryRepository;
+    @Mock
+    private DistributorService distributorService;
+    @Mock
+    private DistributorRepository distributorRepository;
+    @Mock
+    private WarehouseService warehouseService;
+    @Mock
+    private WarehouseRepository warehouseRepository;
 
     private Validator validator;
     private MdmServiceImpl service;
@@ -94,7 +106,8 @@ class MdmServiceImplTest {
     void setUp() {
         validator = Validation.buildDefaultValidatorFactory().getValidator();
         service = new MdmServiceImpl(outletService, outletRepository, userService, userRepository,
-                productService, productRepository, beatService, beatRepository, territoryRepository, validator);
+                productService, productRepository, beatService, beatRepository, territoryRepository, validator,
+                distributorService, distributorRepository, warehouseService, warehouseRepository);
         admin = User.builder().id("admin-1").userName("admin").role(UserRole.ADMIN)
                 .status(UserStatus.ACTIVE).build();
     }
