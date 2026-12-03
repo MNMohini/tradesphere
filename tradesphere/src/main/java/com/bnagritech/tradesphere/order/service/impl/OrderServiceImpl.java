@@ -735,7 +735,8 @@ public class OrderServiceImpl implements OrderService {
     /** Return the current price and tax of the product, or null if it does not exist. */
     private ProductPricing loadProductPricing(String skuCode) {
         return productRepository.findBySkuCode(skuCode)
-                .map(p -> new ProductPricing( p.getSkuCode(), p.getName(), p.getUnit().name(),
+                .map(p -> new ProductPricing( p.getSkuCode(), p.getName(),
+                        p.getUnit() != null ? p.getUnit().name() : null,
                         p.getMrp(), p.getSellingPrice(),
                         p.getStatus() == ProductStatus.ACTIVE))
                 .orElse(null);
