@@ -1211,13 +1211,15 @@ public class VisitServiceImpl implements VisitService {
     }
 
     private VisitOutletResponse toOutletResponse(VisitOutlet o, String visitBeatId) {
-        OutletInfo details = outletDetailsFor(o);
+        OutletInfo details = findOutlet(o.getOutletCode()).orElse(null);
         return VisitOutletResponse.builder()
                 .outletCode(o.getOutletCode())
                 .beatId(o.getBeatId() != null ? o.getBeatId() : visitBeatId)
                 .outletName(o.getOutletName() != null ? o.getOutletName() : details != null ? details.name() : null)
                 .phoneNumber(o.getPhoneNumber() != null ? o.getPhoneNumber() : details != null ? details.phoneNumber() : null)
                 .address(o.getAddress() != null ? o.getAddress() : details != null ? details.address() : null)
+                .latitude(latitudeOf(details))
+                .longitude(longitudeOf(details))
                 .planned(o.isPlanned())
                 .status(o.getStatus())
                 .checkIn(toPunch(o.getCheckIn()))
@@ -1252,7 +1254,8 @@ public class VisitServiceImpl implements VisitService {
     }
 
     private VisitOutletSummaryResponse toOutletSummary(VisitOutlet outlet, String visitBeatId) {
-        OutletInfo details = outletDetailsFor(outlet);
+        // Always load the outlet: its saved location is needed even when name/phone/address are stored
+        OutletInfo details = findOutlet(outlet.getOutletCode()).orElse(null);
         return VisitOutletSummaryResponse.builder()
                 .outletCode(outlet.getOutletCode())
                 .beatId(outlet.getBeatId() != null ? outlet.getBeatId() : visitBeatId)
@@ -1261,16 +1264,35 @@ public class VisitServiceImpl implements VisitService {
                         ? outlet.getPhoneNumber()
                         : details != null ? details.phoneNumber() : null)
                 .address(outlet.getAddress() != null ? outlet.getAddress() : details != null ? details.address() : null)
+                .latitude(latitudeOf(details))
+                .longitude(longitudeOf(details))
                 .planned(outlet.isPlanned())
                 .status(outlet.getStatus())
                 .build();
     }
 
-    private OutletInfo outletDetailsFor(VisitOutlet outlet) {
-        if (outlet.getOutletName() != null && outlet.getPhoneNumber() != null && outlet.getAddress() != null) {
+    // GeoJSON stores longitude first (x), then latitude (y)
+    // Saved map location first; falls back to the coordinate stored in the outlet's address
+    private Double latitudeOf(OutletInfo outlet) {
+        if (outlet == null) {
             return null;
         }
-        return findOutlet(outlet.getOutletCode()).orElse(null);
+        if (outlet.location() != null) {
+            return outlet.location().getY();
+        }
+        GeoPointDto coordinate = outlet.address() == null ? null : outlet.address().getCoordinate();
+        return coordinate == null ? null : coordinate.getLatitude();
+    }
+
+    private Double longitudeOf(OutletInfo outlet) {
+        if (outlet == null) {
+            return null;
+        }
+        if (outlet.location() != null) {
+            return outlet.location().getX();
+        }
+        GeoPointDto coordinate = outlet.address() == null ? null : outlet.address().getCoordinate();
+        return coordinate == null ? null : coordinate.getLongitude();
     }
 
     private PunchResponse toPunch(VisitPunch punch) {

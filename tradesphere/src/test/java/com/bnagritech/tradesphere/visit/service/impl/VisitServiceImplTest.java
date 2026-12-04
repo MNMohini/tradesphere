@@ -140,6 +140,68 @@ class VisitServiceImplTest {
     }
 
     @Test
+    void planningReturnsOutletCoordinatesInOutletVisits() {
+        LocalDate scheduledMonday = LocalDate.now(ZoneId.of("Asia/Kolkata"))
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
+        User user = User.builder()
+                .id("promoter-id")
+                .userName("promoter")
+                .role(UserRole.PROMOTER)
+                .status(UserStatus.ACTIVE)
+                .build();
+        // Saved map location (GeoJSON: longitude first)
+        Outlet withLocation = Outlet.builder()
+                .id("outlet-id-1")
+                .outletCode("OUT-101")
+                .name("Located Shop")
+                .address(OutletAddress.builder().line1("1 Road").build())
+                .status(OutletStatus.ACTIVE)
+                .location(new GeoJsonPoint(77.2090, 28.6139))
+                .build();
+        // No saved location: coordinate only inside the address
+        Outlet addressOnly = Outlet.builder()
+                .id("outlet-id-2")
+                .outletCode("OUT-102")
+                .name("Address Shop")
+                .address(OutletAddress.builder().line1("2 Road")
+                        .coordinate(com.bnagritech.tradesphere.visit.dto.GeoPointDto.builder()
+                                .latitude(19.0760).longitude(72.8777).build())
+                        .build())
+                .status(OutletStatus.ACTIVE)
+                .build();
+        when(visitRepository.findByUserIdAndVisitDayAndStatusIn(
+                eq(user.getId()), eq(scheduledMonday.toString()), anyCollection())).thenReturn(List.of());
+        when(beatRepository.findByBeatId("BEAT-1")).thenReturn(Optional.of(Beat.builder()
+                .beatId("BEAT-1")
+                .assignedUserIds(List.of(user.getId()))
+                .beatDays(List.of(BeatDay.MONDAY))
+                .outletCodes(List.of("outlet-id-1", "outlet-id-2"))
+                .build()));
+        when(outletRepository.findById("outlet-id-1")).thenReturn(Optional.of(withLocation));
+        when(outletRepository.findById("outlet-id-2")).thenReturn(Optional.of(addressOnly));
+        // Summary lookups use the outlet code (the repository falls back to findByOutletCode)
+        when(outletRepository.findById("OUT-101")).thenReturn(Optional.empty());
+        when(outletRepository.findById("OUT-102")).thenReturn(Optional.empty());
+        when(outletRepository.findByOutletCode("OUT-101")).thenReturn(Optional.of(withLocation));
+        when(outletRepository.findByOutletCode("OUT-102")).thenReturn(Optional.of(addressOnly));
+        when(sequenceGenerator.next("Visit")).thenReturn(1L, 2L);
+        when(visitRepository.save(any(Visit.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = visitService.planVisits(PlanVisitsRequest.builder()
+                .plannedDate(scheduledMonday)
+                .outletCodes(List.of("outlet-id-1", "outlet-id-2"))
+                .beatId("BEAT-1")
+                .build(), user);
+
+        var located = response.getVisits().get(0).getOutletVisits().get(0);
+        assertEquals(28.6139, located.getLatitude());
+        assertEquals(77.2090, located.getLongitude());
+        var fromAddress = response.getVisits().get(1).getOutletVisits().get(0);
+        assertEquals(19.0760, fromAddress.getLatitude());
+        assertEquals(72.8777, fromAddress.getLongitude());
+    }
+
+    @Test
     void planningRejectsBeatOnAnUnscheduledWeekday() {
         User user = fieldUser();
         LocalDate monday = LocalDate.now(ZoneId.of("Asia/Kolkata"))

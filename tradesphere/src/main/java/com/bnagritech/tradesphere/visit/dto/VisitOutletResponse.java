@@ -21,6 +21,8 @@ public class VisitOutletResponse {
     private String outletName;
     private String phoneNumber;
     private OutletAddress address;
+    private Double latitude;             // outlet's saved location
+    private Double longitude;
     private boolean planned;
     private VisitStatus status;
     private PunchResponse checkIn;

@@ -27,4 +27,5 @@ public class OutletSummaryResponse {
     private String beatId;
     private OutletStatus status;
     private OutletLocationDto location;
+    private OutletAddressDto address;
 }

@@ -1,5 +1,6 @@
 package com.bnagritech.tradesphere.outlet.model;
 
+import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -19,4 +20,5 @@ public class OutletAddress {
     private String state;
     private String pinCode;
     private String landmark;
+    private GeoPointDto coordinate;
 }

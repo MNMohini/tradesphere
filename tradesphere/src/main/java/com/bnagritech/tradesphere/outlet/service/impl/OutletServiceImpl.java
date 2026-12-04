@@ -22,6 +22,7 @@ import com.bnagritech.tradesphere.outlet.repository.OutletDistance;
 import com.bnagritech.tradesphere.outlet.repository.OutletFilter;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.outlet.service.OutletService;
+import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -137,6 +138,7 @@ public class OutletServiceImpl implements OutletService {
                 .grade(request.getGrade())
                 .address(toAddress(request.getAddress()))
                 .location(point)
+
                 .locationAccuracyMeters(request.getLocation().getAccuracyMeters())
                 .territoryId(request.getTerritoryId())
                 .beatId(request.getBeatId())
@@ -519,6 +521,10 @@ public class OutletServiceImpl implements OutletService {
                 .state(dto.getState())
                 .pinCode(dto.getPinCode())
                 .landmark(dto.getLandmark())
+                .coordinate(GeoPointDto.builder()
+                        .latitude(dto.getLatitude())
+                        .longitude(dto.getLongitude())
+                        .build())
                 .build();
     }
 
@@ -532,6 +538,7 @@ public class OutletServiceImpl implements OutletService {
                 .state(dto.getState())
                 .pinCode(dto.getPinCode())
                 .landmark(dto.getLandmark())
+                .coordinate(dto.getCoordinate())
                 .build();
     }
 

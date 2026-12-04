@@ -1,4 +1,43 @@
 -------------------------------------------------------------------------------
 Test set: com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest
 -------------------------------------------------------------------------------
-Tests run: 22, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.051 s -- in com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest
+Tests run: 22, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 1.279 s <<< FAILURE! -- in com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest
+com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest.outletImportCreatesThroughTheOutletService -- Time elapsed: 0.186 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <1> but was: <0>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)
+	at com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest.outletImportCreatesThroughTheOutletService(MdmServiceImplTest.java:153)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+
+com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest.badRowDoesNotStopTheRestOfTheFile -- Time elapsed: 0.070 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <1> but was: <0>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)
+	at com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest.badRowDoesNotStopTheRestOfTheFile(MdmServiceImplTest.java:182)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+
+com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest.outletDryRunChecksRowsAndSavesNothing -- Time elapsed: 0.074 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: expected: <1> but was: <0>
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:151)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:132)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:197)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:150)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:145)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:531)
+	at com.bnagritech.tradesphere.mdm.service.impl.MdmServiceImplTest.outletDryRunChecksRowsAndSavesNothing(MdmServiceImplTest.java:138)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1511)
+
