@@ -529,10 +529,7 @@ public class OutletServiceImpl implements OutletService {
                 .state(dto.getState())
                 .pinCode(dto.getPinCode())
                 .landmark(dto.getLandmark())
-                .coordinate(GeoPointDto.builder()
-                        .latitude(dto.getLatitude())
-                        .longitude(dto.getLongitude())
-                        .build())
+                .coordinate(dto.getCoordinate())
                 .build();
     }
 

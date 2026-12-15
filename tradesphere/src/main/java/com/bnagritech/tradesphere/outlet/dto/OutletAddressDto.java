@@ -39,14 +39,4 @@ public class OutletAddressDto {
 
     private GeoPointDto coordinate;
 
-    @NotNull(message = "latitude is required")
-    @DecimalMin("-90.0")
-    @DecimalMax("90.0")
-    private Double latitude;
-
-    @NotNull(message = "longitude is required")
-    @DecimalMin("-180.0")
-    @DecimalMax("180.0")
-    private Double longitude;
-
 }

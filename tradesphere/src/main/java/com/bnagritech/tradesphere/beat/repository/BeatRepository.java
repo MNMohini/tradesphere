@@ -6,6 +6,7 @@ import com.bnagritech.tradesphere.common.enums.BeatDay;
 import com.bnagritech.tradesphere.common.enums.BeatStatus;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,6 +22,7 @@ public interface BeatRepository extends MongoRepository<Beat, String> {
     List<Beat> findByUserNameIgnoreCase(String userName);
     // TERRITORY BASED OPERATIONS
     List<Beat> findByTerritoryId(String territoryId);
+    List<Beat> findByTerritoryIdIn(Collection<String> territoryIds);
     // LOCATION SEARCH
     List<Beat> findBeatByCityIgnoreCase(String city);
     List<Beat> findBeatByStateIgnoreCase(String state);

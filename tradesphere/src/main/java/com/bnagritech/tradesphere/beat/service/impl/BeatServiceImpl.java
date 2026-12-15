@@ -107,7 +107,12 @@ public class BeatServiceImpl implements BeatService {
                 .filter(name -> name != null)
                 .map(name -> name.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
 
-        return beatRepository.findAll().stream()
+        Set<String> territoryIds = collectTerritoryIds(currentUser, team);
+        if (territoryIds.isEmpty()) {
+            return List.of();
+        }
+
+        return beatRepository.findByTerritoryIdIn(territoryIds).stream()
                 .filter(beat -> isUnassigned(beat) || isAssignedToTeam(beat, teamIds, teamNames))
                 .map(this::mapToResponse)
                 .toList();
@@ -138,6 +143,12 @@ public class BeatServiceImpl implements BeatService {
 
         Beat beat = beatRepository.findByBeatId(beatId)
                 .orElseThrow(() -> new ResourceNotFoundException("Beat Id not found"));
+
+        Set<String> territoryIds = collectTerritoryIds(currentUser, resolveTeamMembers(currentUser));
+        if (beat.getTerritoryId() != null && !territoryIds.contains(beat.getTerritoryId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This beat belongs to a territory outside your scope");
+        }
+
         List<User> team = resolveTeamMembers(currentUser);
         Set<String> teamIds = team.stream().map(User::getId).collect(Collectors.toSet());
         Set<String> teamNames = team.stream().map(User::getUsername)
@@ -271,6 +282,23 @@ public class BeatServiceImpl implements BeatService {
             case SUPERVISOR -> assigneeRole == UserRole.PROMOTER;
             default -> false;
         };
+    }
+
+    private Set<String> collectTerritoryIds(User manager, List<User> team) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (manager.getTerritoryIds() != null) {
+            manager.getTerritoryIds().stream()
+                    .filter(id -> id != null && !id.isBlank())
+                    .forEach(ids::add);
+        }
+        for (User member : team) {
+            if (member.getTerritoryIds() != null) {
+                member.getTerritoryIds().stream()
+                        .filter(id -> id != null && !id.isBlank())
+                        .forEach(ids::add);
+            }
+        }
+        return ids;
     }
 
     private boolean isUnassigned(Beat beat) {
