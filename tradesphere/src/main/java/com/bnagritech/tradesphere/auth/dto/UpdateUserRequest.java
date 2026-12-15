@@ -27,7 +27,6 @@ public class UpdateUserRequest {
     @Size(max = 150)
     private String email;
 
-    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "phoneNumber must be a 10 digit mobile number")
     private String phoneNumber;
 
     // Replaces the list of territories the user covers

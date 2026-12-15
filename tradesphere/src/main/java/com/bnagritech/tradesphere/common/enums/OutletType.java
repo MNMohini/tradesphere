@@ -14,5 +14,6 @@ public enum OutletType {
     DISCOUNT_STORE,
     SPECIALITY_STORE,
     MALLS,
-    MEDICAL_STORE
+    MEDICAL_STORE,
+    E_COMMERCE_E_TAILERS
 }

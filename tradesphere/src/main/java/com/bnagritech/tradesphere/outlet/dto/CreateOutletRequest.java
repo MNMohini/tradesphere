@@ -7,7 +7,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,30 +26,29 @@ public class CreateOutletRequest {
     @Size(max = 64)
     private String clientOutletId;
 
+    @Size(max = 50)
+    private String outletCode;
+
     // Code from your ERP or distributor system (optional, must be unique)
     @Size(max = 50)
     private String externalCode;
 
     @NotBlank(message = "name is required")
-    @Size(max = 150)
+    @Size(max = 500)
     private String name;
     private String outletImage;
-    @Size(max = 100)
+    @Size(max = 500)
     private String ownerName;
 
     @NotBlank(message = "phoneNumber is required")
-    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "phoneNumber must be a 10 digit mobile number")
     private String phoneNumber;
 
-    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "alternatePhoneNumber must be a 10 digit mobile number")
     private String alternatePhoneNumber;
 
     @Email(message = "email is not valid")
     @Size(max = 150)
     private String email;
 
-    @Pattern(regexp = "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$",
-            message = "gstNumber is not a valid GSTIN")
     private String gstNumber;
 
     @NotNull(message = "type is required")

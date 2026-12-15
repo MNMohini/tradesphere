@@ -20,7 +20,6 @@ BeatsRequest {
     private String state;
     private String city;
     private List<String> outletIds;
-    @NotEmpty(message = "Select at least one visit day")
     private List<BeatDay> beatDays;
     private BeatFrequency frequency;
     private BeatStatus beatStatus;

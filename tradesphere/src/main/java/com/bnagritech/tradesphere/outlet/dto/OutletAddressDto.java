@@ -13,12 +13,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class OutletAddressDto {
 
-    @NotBlank(message = "address line1 is required")
-    @Size(max = 200)
-    private String line1;
-
-    @Size(max = 200)
-    private String line2;
+    @NotBlank(message = "address is required")
+    @Size(max = 1000)
+    private String address;
 
     @Size(max = 100)
     private String area;
@@ -35,7 +32,6 @@ public class OutletAddressDto {
     private String state;
 
     @NotBlank(message = "pinCode is required")
-    @Pattern(regexp = "^[1-9][0-9]{5}$", message = "pinCode must be 6 digits")
     private String pinCode;
 
     @Size(max = 200)
