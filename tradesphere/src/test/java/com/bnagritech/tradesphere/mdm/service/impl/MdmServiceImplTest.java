@@ -64,8 +64,8 @@ class MdmServiceImplTest {
     private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     private static final List<String> OUTLET_HEADERS = List.of(
-            "externalCode", "name", "ownerName", "phoneNumber", "alternatePhoneNumber", "email", "gstNumber",
-            "type", "grade", "line1", "line2", "area", "city", "district", "state", "pinCode", "landmark",
+            "outletCode", "externalCode", "name", "ownerName", "phoneNumber", "alternatePhoneNumber", "email", "gstNumber",
+            "type", "grade", "address", "area", "city", "district", "state", "pinCode", "landmark",
             "latitude", "longitude", "accuracyMeters", "territoryId", "beatId", "ignoreDuplicateWarning");
 
     private static final List<String> USER_HEADERS = List.of(
@@ -422,7 +422,7 @@ class MdmServiceImplTest {
         row.put("name", name);
         row.put("phoneNumber", "9876543210");
         row.put("type", "KIRANA_STORE");
-        row.put("line1", "12 MG Road");
+        row.put("address", "12 MG Road");
         row.put("city", "Bengaluru");
         row.put("state", "Karnataka");
         row.put("pinCode", "560001");

@@ -53,9 +53,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -76,25 +78,25 @@ public class MdmServiceImpl implements MdmService {
 
     // ---- Outlet columns (names match CreateOutletRequest) ----
     private static final List<String> OUTLET_HEADERS = List.of(
-            "externalCode", "name", "ownerName", "phoneNumber", "alternatePhoneNumber", "email", "gstNumber",
-            "type", "grade", "line1", "line2", "area", "city", "district", "state", "pinCode", "landmark",
+            "outletCode", "externalCode", "name", "ownerName", "phoneNumber", "alternatePhoneNumber", "email", "gstNumber",
+            "type", "grade", "address", "area", "city", "district", "state", "pinCode", "landmark",
             "latitude", "longitude", "accuracyMeters", "territoryId", "beatId", "ignoreDuplicateWarning");
 
     private static final List<String> OUTLET_REQUIRED_HEADERS = List.of(
-            "name", "phoneNumber", "type", "line1", "city", "state", "pinCode", "latitude", "longitude");
+            "name", "phoneNumber", "type", "address", "city", "state", "pinCode", "latitude", "longitude");
 
     private static final List<String[]> OUTLET_GUIDE = List.of(
+            new String[]{"outletCode", "Optional", "Outlet code as-is from your sheet. Must be unique. If blank, auto-generated as OUT-000001."},
             new String[]{"externalCode", "Optional", "Code from your ERP or distributor. Must be unique."},
-            new String[]{"name", "Required", "Outlet name, up to 150 characters."},
-            new String[]{"ownerName", "Optional", "Up to 100 characters."},
-            new String[]{"phoneNumber", "Required", "10 digit mobile number starting with 6, 7, 8 or 9."},
-            new String[]{"alternatePhoneNumber", "Optional", "Same format as phoneNumber."},
+            new String[]{"name", "Required", "Outlet name, up to 500 characters."},
+            new String[]{"ownerName", "Optional", "Up to 500 characters."},
+            new String[]{"phoneNumber", "Required", "Phone number."},
+            new String[]{"alternatePhoneNumber", "Optional", "Alternate phone number."},
             new String[]{"email", "Optional", "Valid email address."},
-            new String[]{"gstNumber", "Optional", "15 character GSTIN."},
+            new String[]{"gstNumber", "Optional", "GSTIN."},
             new String[]{"type", "Required", "One of: " + allowed(OutletType.class)},
             new String[]{"grade", "Optional", "One of: " + allowed(OutletGrade.class)},
-            new String[]{"line1", "Required", "Address line 1."},
-            new String[]{"line2", "Optional", "Address line 2."},
+            new String[]{"address", "Required", "Full address, up to 500 characters."},
             new String[]{"area", "Optional", "Area or locality."},
             new String[]{"city", "Required", "City."},
             new String[]{"district", "Optional", "District."},
@@ -121,10 +123,9 @@ public class MdmServiceImpl implements MdmService {
             new String[]{"fullName", "Required", "Up to 100 characters."},
             new String[]{"email", "Optional", "Valid email address, unique across users."},
             new String[]{"phoneNumber", "Required", "10 digit mobile number, unique across users."},
-            new String[]{"role", "Required", "One of: " + allowedUserRoles()
-                    + ". ADMIN accounts cannot be bulk imported."},
-            new String[]{"managerUserName", "Required", "userName of an active manager who can have this role "
-                    + "as a direct report."});
+            new String[]{"role", "Required", "One of: " + allowedUserRoles() + "."},
+            new String[]{"managerUserName", "Required for non-ADMIN", "userName of an active manager who can have this role "
+                    + "as a direct report. Optional for ADMIN."});
 
     // ---- Product columns (names match CreateProductRequest) ----
     private static final List<String> PRODUCT_HEADERS = List.of(
@@ -280,14 +281,20 @@ public class MdmServiceImpl implements MdmService {
         MdmEntity type = MdmEntity.parse(entity);
         requireAdmin(actor);
         if (file == null || file.isEmpty()) {
-            throw badRequest("Upload an .xlsx file");
+            throw badRequest("Upload an .xlsx or .csv file");
         }
         String fileName = file.getOriginalFilename();
-        if (fileName == null || !fileName.toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
-            throw badRequest("Only .xlsx files are supported");
+        if (fileName == null) {
+            throw badRequest("File name is missing");
+        }
+        String fileNameLower = fileName.toLowerCase(Locale.ROOT);
+        if (!fileNameLower.endsWith(".xlsx") && !fileNameLower.endsWith(".csv")) {
+            throw badRequest("Only .xlsx and .csv files are supported");
         }
 
-        Table table = readTable(file, requiredHeadersOf(type));
+        Table table = fileNameLower.endsWith(".csv")
+                ? readCsvTable(file, requiredHeadersOf(type))
+                : readTable(file, requiredHeadersOf(type));
         List<MdmRowResult> rows = switch (type) {
             case OUTLET -> processOutlets(table, dryRun, actor);
             case USER -> processUsers(table, dryRun, actor);
@@ -367,8 +374,7 @@ public class MdmServiceImpl implements MdmService {
 
     private CreateOutletRequest toOutletRequest(Table table, Row row) {
         OutletAddressDto address = OutletAddressDto.builder()
-                .line1(text(table, row, "line1"))
-                .line2(text(table, row, "line2"))
+                .address(text(table, row, "address"))
                 .area(text(table, row, "area"))
                 .city(text(table, row, "city"))
                 .district(text(table, row, "district"))
@@ -384,6 +390,7 @@ public class MdmServiceImpl implements MdmService {
                 .build();
 
         return CreateOutletRequest.builder()
+                .outletCode(text(table, row, "outletCode"))
                 .externalCode(text(table, row, "externalCode"))
                 .name(text(table, row, "name"))
                 .ownerName(text(table, row, "ownerName"))
@@ -414,31 +421,36 @@ public class MdmServiceImpl implements MdmService {
             String userName = text(table, row, "userName");
             try {
                 UserRole role = parseEnum(table, row, "role", UserRole.class);
-                if (role == UserRole.ADMIN) {
-                    throw badRequest("ADMIN accounts cannot be bulk imported. Create them one at a time.");
-                }
                 String managerUserName = text(table, row, "managerUserName");
-                if (managerUserName == null) {
-                    throw badRequest("managerUserName is required");
+                if (role != UserRole.ADMIN && managerUserName == null) {
+                    throw badRequest("managerUserName is required for " + role);
                 }
-                User manager = userRepository.findByUserName(lower(managerUserName))
-                        .orElseThrow(() -> badRequest("Manager not found: " + managerUserName));
-                if (manager.getStatus() != UserStatus.ACTIVE) {
-                    throw badRequest("The manager is not active: " + managerUserName);
-                }
-                if (role != null && !manager.getRole().allowedChildren().contains(role)) {
-                    throw badRequest(role + " cannot report to " + manager.getRole());
+                User manager = null;
+                if (managerUserName != null) {
+                    manager = userRepository.findByUserName(lower(managerUserName))
+                            .orElseThrow(() -> badRequest("Manager not found: " + managerUserName));
+                    if (manager.getStatus() != UserStatus.ACTIVE) {
+                        throw badRequest("The manager is not active: " + managerUserName);
+                    }
+                    if (role != null && !manager.getRole().allowedChildren().contains(role)) {
+                        throw badRequest(role + " cannot report to " + manager.getRole());
+                    }
                 }
 
                 String phone = text(table, row, "phoneNumber");
                 String email = text(table, row, "email");
+                String territoryIdsText = text(table, row, "territoryIds");
+                List<String> tIds = territoryIdsText == null ? List.of()
+                        : Arrays.stream(territoryIdsText.split(","))
+                                .map(String::trim).filter(s -> !s.isEmpty()).toList();
                 CreateUserRequest request = CreateUserRequest.builder()
                         .userName(userName)
                         .fullName(text(table, row, "fullName"))
                         .email(email)
                         .phoneNumber(phone)
                         .role(role)
-                        .managerId(manager.getId())
+                        .managerId(manager != null ? manager.getId() : null)
+                        .territoryIds(tIds)
                         .build();
                 requireValid(request);
 
@@ -871,7 +883,59 @@ public class MdmServiceImpl implements MdmService {
             }
             return new Table(columns, rows, formatter);
         } catch (IOException e) {
-            throw badRequest("The file could not be read. Is it a valid .xlsx file?");
+            throw badRequest("The file could not be read. Is it a valid .xlsx or .csv file?");
+        }
+    }
+
+    private Table readCsvTable(MultipartFile file, List<String> requiredHeaders) {
+        try (InputStream in = file.getInputStream();
+             BufferedReader reader = new BufferedReader(new InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+             org.apache.commons.csv.CSVParser parser = org.apache.commons.csv.CSVFormat.DEFAULT
+                     .builder().setIgnoreEmptyLines(true).setTrim(true).build().parse(reader)) {
+
+            Workbook workbook = new XSSFWorkbook();
+            Sheet sheet = workbook.createSheet("Data");
+            int rowIdx = 0;
+            for (org.apache.commons.csv.CSVRecord record : parser) {
+                Row row = sheet.createRow(rowIdx++);
+                for (int c = 0; c < record.size(); c++) {
+                    row.createCell(c).setCellValue(record.get(c));
+                }
+            }
+            if (sheet.getRow(0) == null) {
+                throw badRequest("The first row must contain the column names");
+            }
+
+            DataFormatter formatter = new DataFormatter();
+            Map<String, Integer> columns = new HashMap<>();
+            Row header = sheet.getRow(0);
+            for (Cell cell : header) {
+                String key = normalise(formatter.formatCellValue(cell));
+                if (!key.isEmpty()) {
+                    columns.put(key, cell.getColumnIndex());
+                }
+            }
+            for (String required : requiredHeaders) {
+                if (!columns.containsKey(normalise(required))) {
+                    throw badRequest("Missing column: " + required);
+                }
+            }
+
+            List<Row> rows = new ArrayList<>();
+            for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (row != null && !isBlankRow(row, formatter)) {
+                    rows.add(row);
+                }
+            }
+            if (rows.size() > MAX_ROWS) {
+                throw badRequest("At most " + MAX_ROWS + " rows per file");
+            }
+            return new Table(columns, rows, formatter);
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            throw badRequest("The file could not be read. Is it a valid CSV file?");
         }
     }
 
@@ -904,7 +968,7 @@ public class MdmServiceImpl implements MdmService {
         if (value == null) {
             return null;
         }
-        String key = value.toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+        String key = value.toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_").replace("+", "_PLUS");
         try {
             return Enum.valueOf(type, key);
         } catch (IllegalArgumentException e) {

@@ -28,10 +28,7 @@ public class LeadRequest {
     @Size(max = 100)
     private String customerName;
 
-    // Indian mobile: 10 digits starting 6-9, optionally with +91 / 91 / 0 in front
     @NotBlank(message = "mobileNumber is required")
-    @Pattern(regexp = "^(\\+91[\\-\\s]?|91|0)?[6-9]\\d{4}\\s?\\d{5}$",
-            message = "mobileNumber must be a valid 10-digit Indian mobile number")
     private String mobileNumber;
 
     // The customer agreed that we keep and use the number (India's DPDP Act)

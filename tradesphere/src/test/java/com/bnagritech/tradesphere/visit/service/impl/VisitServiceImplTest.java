@@ -96,7 +96,7 @@ class VisitServiceImplTest {
                 .outletCode("OUT-101")
                 .name("First Shop")
                 .phoneNumber("9876543210")
-                .address(OutletAddress.builder().line1("12 Market Road").city("Pune").state("Maharashtra").build())
+                .address(OutletAddress.builder().address("12 Market Road").city("Pune").state("Maharashtra").build())
                 .status(OutletStatus.ACTIVE)
                 .build();
         Outlet secondOutlet = Outlet.builder()
@@ -136,7 +136,7 @@ class VisitServiceImplTest {
         assertEquals("BEAT-1", response.getVisits().get(0).getOutletVisits().get(0).getBeatId());
         assertEquals("First Shop", response.getVisits().get(0).getOutletVisits().get(0).getOutletName());
         assertEquals("9876543210", response.getVisits().get(0).getOutletVisits().get(0).getPhoneNumber());
-        assertEquals("12 Market Road", response.getVisits().get(0).getOutletVisits().get(0).getAddress().getLine1());
+        assertEquals("12 Market Road", response.getVisits().get(0).getOutletVisits().get(0).getAddress().getAddress());
     }
 
     @Test
@@ -154,7 +154,7 @@ class VisitServiceImplTest {
                 .id("outlet-id-1")
                 .outletCode("OUT-101")
                 .name("Located Shop")
-                .address(OutletAddress.builder().line1("1 Road").build())
+                .address(OutletAddress.builder().address("1 Road").build())
                 .status(OutletStatus.ACTIVE)
                 .location(new GeoJsonPoint(77.2090, 28.6139))
                 .build();
@@ -163,7 +163,7 @@ class VisitServiceImplTest {
                 .id("outlet-id-2")
                 .outletCode("OUT-102")
                 .name("Address Shop")
-                .address(OutletAddress.builder().line1("2 Road")
+                .address(OutletAddress.builder().address("2 Road")
                         .coordinate(com.bnagritech.tradesphere.visit.dto.GeoPointDto.builder()
                                 .latitude(19.0760).longitude(72.8777).build())
                         .build())

@@ -22,7 +22,6 @@ public class UpdateProfileRequest {
     @Size(max = 150)
     private String email;
 
-    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "phoneNumber must be a 10 digit mobile number")
     private String phoneNumber;
 
     @Size(max = 500)

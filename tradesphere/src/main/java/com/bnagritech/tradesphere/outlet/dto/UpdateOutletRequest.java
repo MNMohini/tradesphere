@@ -4,7 +4,6 @@ import com.bnagritech.tradesphere.common.enums.OutletGrade;
 import com.bnagritech.tradesphere.common.enums.OutletType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,26 +22,20 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class UpdateOutletRequest {
 
-
-
-    @Size(max = 150)
+    @Size(max = 500)
     private String name;
 
-    @Size(max = 100)
+    @Size(max = 500)
     private String ownerName;
 
-    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "phoneNumber must be a 10 digit mobile number")
     private String phoneNumber;
 
-    @Pattern(regexp = "^[6-9][0-9]{9}$", message = "alternatePhoneNumber must be a 10 digit mobile number")
     private String alternatePhoneNumber;
     private String outletImage;
     @Email(message = "email is not valid")
     @Size(max = 150)
     private String email;
 
-    @Pattern(regexp = "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$",
-            message = "gstNumber is not a valid GSTIN")
     private String gstNumber;
 
     private OutletType type;

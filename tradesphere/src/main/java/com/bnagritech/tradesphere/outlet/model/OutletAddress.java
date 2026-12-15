@@ -12,8 +12,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class OutletAddress {
 
-    private String line1;
-    private String line2;
+    private String address;
     private String area;
     private String city;
     private String district;

@@ -123,8 +123,17 @@ public class OutletServiceImpl implements OutletService {
             userPath.addAll(currentUser.getPath());
         }
 
+        String outletCode = blankToNull(request.getOutletCode());
+        if (outletCode != null) {
+            if (outletRepository.findByOutletCode(outletCode).isPresent()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "outletCode is already used by another outlet");
+            }
+        } else {
+            outletCode = String.format("OUT-%06d", sequenceGenerator.next("OUTLET"));
+        }
+
         Outlet outlet = Outlet.builder()
-                .outletCode(String.format("OUT-%06d", sequenceGenerator.next("OUTLET")))
+                .outletCode(outletCode)
                 .externalCode(externalCode)
                 .clientOutletId(clientOutletId)
                 .name(request.getName().trim())
@@ -505,7 +514,7 @@ public class OutletServiceImpl implements OutletService {
                 .name(o.getName())
                 .phoneNumber(o.getPhoneNumber())
                 .type(o.getType())
-                .addressLine(o.getAddress() != null ? o.getAddress().getLine1() : null)
+                .addressLine(o.getAddress() != null ? o.getAddress().getAddress() : null)
                 .location(toLocationDto(o.getLocation(), null))
                 .distanceMeters(Math.round(d.distanceMeters() * 10.0) / 10.0)
                 .build();
@@ -513,8 +522,7 @@ public class OutletServiceImpl implements OutletService {
 
     private OutletAddress toAddress(OutletAddressDto dto) {
         return OutletAddress.builder()
-                .line1(dto.getLine1())
-                .line2(dto.getLine2())
+                .address(dto.getAddress())
                 .area(dto.getArea())
                 .city(dto.getCity())
                 .district(dto.getDistrict())
@@ -530,8 +538,7 @@ public class OutletServiceImpl implements OutletService {
 
     private OutletAddress toAddress(OutletAddress dto) {
         return OutletAddress.builder()
-                .line1(dto.getLine1())
-                .line2(dto.getLine2())
+                .address(dto.getAddress())
                 .area(dto.getArea())
                 .city(dto.getCity())
                 .district(dto.getDistrict())
@@ -547,8 +554,7 @@ public class OutletServiceImpl implements OutletService {
             return null;
         }
         return OutletAddressDto.builder()
-                .line1(a.getLine1())
-                .line2(a.getLine2())
+                .address(a.getAddress())
                 .area(a.getArea())
                 .city(a.getCity())
                 .district(a.getDistrict())

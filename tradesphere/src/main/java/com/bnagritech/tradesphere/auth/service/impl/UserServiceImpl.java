@@ -23,6 +23,8 @@ import com.bnagritech.tradesphere.auth.service.EmailService;
 import com.bnagritech.tradesphere.auth.service.UserService;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.UserStatus;
+import com.bnagritech.tradesphere.territory.model.Territory;
+import com.bnagritech.tradesphere.territory.repository.TerritoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
@@ -71,6 +73,7 @@ public class UserServiceImpl implements UserService {
     private final LoginHistoryRepository loginHistoryRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final TerritoryRepository territoryRepository;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -188,6 +191,19 @@ public class UserServiceImpl implements UserService {
         String email = r.getEmail() == null || r.getEmail().isBlank() ? null : r.getEmail().trim().toLowerCase(Locale.ROOT);
         requireUnique(userName, r.getPhoneNumber(), email, null);
 
+        List<String> territoryIds;
+        if (role == UserRole.NATIONAL_HEAD) {
+            territoryIds = territoryRepository.findAll().stream()
+                    .map(Territory::getTerritoryId).toList();
+        } else if (role != UserRole.ADMIN) {
+            territoryIds = r.getTerritoryIds() == null ? List.of() : r.getTerritoryIds();
+            if (territoryIds.isEmpty()) {
+                throw badRequest("At least one territory must be assigned");
+            }
+        } else {
+            territoryIds = r.getTerritoryIds() == null ? List.of() : r.getTerritoryIds();
+        }
+
         String temporaryPassword = generateTemporaryPassword();
         User user = User.builder()
                 .userName(userName)
@@ -198,7 +214,7 @@ public class UserServiceImpl implements UserService {
                 .role(role)
                 .managerId(managerId)
                 .path(path)
-                .territoryIds(r.getTerritoryIds() == null ? new ArrayList<>() : new ArrayList<>(r.getTerritoryIds()))
+                .territoryIds(new ArrayList<>(territoryIds))
                 .status(UserStatus.ACTIVE)
                 .mustChangePassword(true)
                 .createdBy(actor.getUsername())
@@ -293,11 +309,11 @@ public class UserServiceImpl implements UserService {
                 columns.put(formatter.formatCellValue(cell).replaceAll("[\\s_]", "").toLowerCase(Locale.ROOT),
                         cell.getColumnIndex());
             }
-            for (String required : List.of("username", "fullname", "phonenumber", "role", "managerusername")) {
+            for (String required : List.of("username", "fullname", "phonenumber", "role")) {
                 if (!columns.containsKey(required)) {
                     throw badRequest("Missing column: " + required
-                            + ". Required columns: userName, fullName, phoneNumber, role, managerUserName "
-                            + "(optional: email, employeeId)");
+                            + ". Required columns: userName, fullName, phoneNumber, role "
+                            + "(optional: managerUserName, email, employeeId, territoryIds)");
                 }
             }
 
@@ -317,8 +333,8 @@ public class UserServiceImpl implements UserService {
 
                 int excelRow = i + 1;
                 try {
-                    if (userName == null || fullName == null || phone == null || roleText == null || managerUserName == null) {
-                        throw badRequest("userName, fullName, phoneNumber, role and managerUserName are required");
+                    if (userName == null || fullName == null || phone == null || roleText == null) {
+                        throw badRequest("userName, fullName, phoneNumber and role are required");
                     }
                     UserRole role;
                     try {
@@ -326,8 +342,21 @@ public class UserServiceImpl implements UserService {
                     } catch (IllegalArgumentException e) {
                         throw badRequest("Unknown role: " + roleText);
                     }
-                    User manager = userRepository.findByUserName(normalize(managerUserName))
-                            .orElseThrow(() -> badRequest("Manager not found: " + managerUserName));
+
+                    String managerId = null;
+                    if (role != UserRole.ADMIN) {
+                        if (managerUserName == null) {
+                            throw badRequest("managerUserName is required for " + role);
+                        }
+                        User manager = userRepository.findByUserName(normalize(managerUserName))
+                                .orElseThrow(() -> badRequest("Manager not found: " + managerUserName));
+                        managerId = manager.getId();
+                    }
+
+                    String territoryIdsText = cellText(row, columns, "territoryids", formatter);
+                    List<String> tIds = territoryIdsText == null ? List.of()
+                            : Arrays.stream(territoryIdsText.split(","))
+                                    .map(String::trim).filter(s -> !s.isEmpty()).toList();
 
                     CreateUserRequest request = CreateUserRequest.builder()
                             .userName(userName)
@@ -335,15 +364,12 @@ public class UserServiceImpl implements UserService {
                             .phoneNumber(phone)
                             .email(cellText(row, columns, "email", formatter))
                             .role(role)
-                            .managerId(manager.getId())
+                            .managerId(managerId)
+                            .territoryIds(tIds)
                             .build();
                     if (!userName.matches("^[A-Za-z0-9._-]{3,30}$")) {
                         throw badRequest("userName must be 3 to 30 letters, digits, . _ or -");
                     }
-                    if (!phone.matches("^[6-9][0-9]{9}$")) {
-                        throw badRequest("phoneNumber must be a 10 digit mobile number");
-                    }
-
                     TempPasswordResponse created = createUserInternal(request, actor);
                     results.add(ImportRowResult.builder()
                             .row(excelRow).userName(normalize(userName)).success(true)
