@@ -29,6 +29,9 @@ public class Distributor {
     private String distributorName;
 
     private String address;
+     private String state;
+     private String city;
+     private String district;
 
     // outletCode values of the outlets this distributor serves
     @Builder.Default
