@@ -9,8 +9,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Approve (ACTIVE), reject (REJECTED), deactivate (INACTIVE), reactivate (ACTIVE),
- * or resubmit a rejected outlet (PENDING_APPROVAL). A reason is required for REJECTED and INACTIVE.
+ * Approve or unblock (ACTIVE), block (BLOCKED), deactivate (INACTIVE), reactivate (ACTIVE),
+ * or send back for approval (PENDING_APPROVAL). A reason is required for BLOCKED and INACTIVE.
  */
 @Data
 @Builder

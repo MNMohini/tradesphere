@@ -4,5 +4,6 @@ public enum    OutletStatus {
     ACTIVE,
     INACTIVE,
     BLOCKED,
-    PENDING_APPROVAL
+    PENDING_APPROVAL,
+    REJECTED,
 }

@@ -66,10 +66,10 @@ public class OutletServiceImpl implements OutletService {
 
     // Allowed status changes. Anything not listed is rejected.
     private static final Map<OutletStatus, Set<OutletStatus>> TRANSITIONS = Map.of(
-            OutletStatus.PENDING_APPROVAL, EnumSet.of(OutletStatus.ACTIVE, OutletStatus.BLOCKED),
-            OutletStatus.ACTIVE, EnumSet.of(OutletStatus.INACTIVE),
-            OutletStatus.INACTIVE, EnumSet.of(OutletStatus.ACTIVE),
-            OutletStatus.BLOCKED, EnumSet.of(OutletStatus.PENDING_APPROVAL)
+            OutletStatus.PENDING_APPROVAL, EnumSet.of(OutletStatus.ACTIVE, OutletStatus.REJECTED),
+            OutletStatus.ACTIVE, EnumSet.of(OutletStatus.INACTIVE, OutletStatus.BLOCKED),
+            OutletStatus.INACTIVE, EnumSet.of(OutletStatus.ACTIVE, OutletStatus.BLOCKED),
+            OutletStatus.BLOCKED, EnumSet.of(OutletStatus.ACTIVE)
     );
 
     private final OutletRepository outletRepository;

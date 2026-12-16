@@ -9,12 +9,6 @@ import com.bnagritech.tradesphere.product.dto.ProductSummaryResponse;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Outlet lifecycle:  PENDING_APPROVAL -> ACTIVE | REJECTED
- *                    ACTIVE <-> INACTIVE
- *                    REJECTED -> PENDING_APPROVAL (the creator fixes it and resubmits)
- * Only ACTIVE outlets can be visited or receive orders.
- */
 public interface OutletService {
 
     /** Creates an outlet. Retrying with the same clientOutletId returns the outlet already created. */
