@@ -13,9 +13,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -76,5 +79,29 @@ class UserServiceImplTest {
 
         assertEquals("Akhand Upadhyay", response.getManagerName());
         assertEquals(UserRole.AREA_MANAGER, response.getManagerRole());
+    }
+
+    @Test
+    void teamListShowsManagerNameForEachMemberAndNoNameWhenManagerIsGone() {
+        User manager = User.builder()
+                .id("manager-id")
+                .userName("akhand")
+                .fullName("Akhand Upadhyay")
+                .role(UserRole.AREA_MANAGER)
+                .build();
+        User managedById = User.builder().id("rep-1").userName("rep-one").managerId("manager-id").build();
+        User managedByUserName = User.builder().id("rep-2").userName("rep-two").managerId("akhand").build();
+        User managerGone = User.builder().id("rep-3").userName("rep-three").managerId("deleted-id").build();
+        User actor = User.builder().id("actor-id").userName("actor").role(UserRole.AREA_MANAGER).build();
+        when(userRepository.findByManagerId("actor-id")).thenReturn(List.of(managedById, managedByUserName, managerGone));
+        when(userRepository.findAllById(any())).thenReturn(List.of(manager));
+        when(userRepository.findByUserNameIn(any())).thenReturn(List.of(manager));
+
+        var team = userService.getMyTeam(actor);
+
+        assertEquals("manager-id", team.get(0).getManagerId());
+        assertEquals("Akhand Upadhyay", team.get(0).getManagerName());
+        assertEquals("Akhand Upadhyay", team.get(1).getManagerName());
+        assertNull(team.get(2).getManagerName());
     }
 }

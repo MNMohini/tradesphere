@@ -411,12 +411,12 @@ public class UserServiceImpl implements UserService {
         UserFilter filter = new UserFilter(
                 SEE_ALL_ROLES.contains(actor.getRole()) ? null : actor.getId(),
                 r.getKeyword(), r.getRole(), r.getStatus(), r.getManagerId(), r.getTerritoryId(), limit);
-        return userRepository.search(filter).stream().map(this::toSummary).toList();
+        return toSummaries(userRepository.search(filter));
     }
 
     @Override
     public List<UserSummaryResponse> getMyTeam(User actor) {
-        return userRepository.findByManagerId(actor.getId()).stream().map(this::toSummary).toList();
+        return toSummaries(userRepository.findByManagerId(actor.getId()));
     }
 
     @Override
@@ -700,7 +700,15 @@ public class UserServiceImpl implements UserService {
                 .orElse(null);
     }
 
-    private UserSummaryResponse toSummary(User u) {
+    /** Summaries for a list of users. Manager names are looked up once for the whole list, not once per user. */
+    private List<UserSummaryResponse> toSummaries(List<User> users) {
+        Map<String, String> managerNames = resolveManagerNames(users);
+        return users.stream()
+                .map(u -> toSummary(u, u.getManagerId() == null ? null : managerNames.get(u.getManagerId())))
+                .toList();
+    }
+
+    private UserSummaryResponse toSummary(User u, String managerName) {
         return UserSummaryResponse.builder()
                 .id(u.getId())
                 .userName(u.getUsername())
@@ -708,9 +716,58 @@ public class UserServiceImpl implements UserService {
                 .phoneNumber(u.getPhoneNumber())
                 .role(u.getRole())
                 .managerId(u.getManagerId())
+                .managerName(managerName)
                 .status(u.getStatus())
                 .lastLoginAt(u.getLastLoginAt())
                 .build();
+    }
+
+    /**
+     * Display name of each manager referenced by these users, keyed by the managerId stored on the user.
+     * A managerId is a user id or a user name, so both are tried, the same way findManager does.
+     */
+    private Map<String, String> resolveManagerNames(Collection<User> users) {
+        Set<String> references = new HashSet<>();
+        for (User u : users) {
+            if (!isBlank(u.getManagerId())) {
+                references.add(u.getManagerId());
+            }
+        }
+        Map<String, String> names = new HashMap<>();
+        if (references.isEmpty()) {
+            return names;
+        }
+
+        Map<String, User> managersById = new HashMap<>();
+        List<String> ids = references.stream().map(String::trim).toList();
+        for (User manager : userRepository.findAllById(ids)) {
+            managersById.put(manager.getId(), manager);
+        }
+
+        Set<String> userNames = new HashSet<>();
+        for (String reference : references) {
+            userNames.add(normalize(reference));
+        }
+        Map<String, User> managersByUserName = new HashMap<>();
+        for (User manager : userRepository.findByUserNameIn(userNames)) {
+            managersByUserName.put(manager.getUsername(), manager);
+        }
+
+        for (String reference : references) {
+            User manager = managersById.get(reference.trim());
+            if (manager == null) {
+                manager = managersByUserName.get(normalize(reference));
+            }
+            if (manager != null) {
+                names.put(reference, managerDisplayName(manager));
+            }
+        }
+        return names;
+    }
+
+    private String managerDisplayName(User manager) {
+        String fullName = blankToNull(manager.getFullName());
+        return fullName != null ? fullName : manager.getUsername();
     }
 
     /** 10 characters with a capital letter, a small letter and a digit (no look-alike characters). */
