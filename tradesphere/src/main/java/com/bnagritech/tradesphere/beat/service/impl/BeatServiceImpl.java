@@ -12,6 +12,7 @@ import com.bnagritech.tradesphere.common.enums.BeatStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.UserStatus;
 import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
+import com.bnagritech.tradesphere.outlet.service.OutletService;
 import com.bnagritech.tradesphere.territory.model.Territory;
 import com.bnagritech.tradesphere.territory.repository.TerritoryRepository;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +36,7 @@ public class BeatServiceImpl implements BeatService {
     private final BeatRepository beatRepository;
     private final TerritoryRepository territoryRepository;
     private final UserRepository userRepository;
+    private final OutletService outletService;
 
     @Override
     public BeatsResponse createBeat(BeatsRequest request) {
@@ -65,6 +67,8 @@ public class BeatServiceImpl implements BeatService {
                 .build();
 
         Beat savedBeat = beatRepository.save(beat);
+        // Every outlet added to the beat now points at it (outlet.beatId)
+        outletService.assignOutletsToBeat(savedBeat.getBeatId(), savedBeat.getOutletCodes());
 
         return mapToResponse(savedBeat);
     }
@@ -366,6 +370,10 @@ public class BeatServiceImpl implements BeatService {
        Beat beat = beatRepository.findByBeatId(beatId)
                 .orElseThrow(
                         ()-> new ResourceNotFoundException("Beat Id not found"));
+        String previousBeatId = beat.getBeatId();
+        List<String> previousOutletRefs = beat.getOutletCodes() != null
+                ? new ArrayList<>(beat.getOutletCodes())
+                : new ArrayList<>();
         beat.setBeatId(request.getBeatId());
         beat.setTerritoryId(request.getTerritoryId());
         beat.setBeatStatus(request.getBeatStatus());
@@ -377,7 +385,25 @@ public class BeatServiceImpl implements BeatService {
             beat.setOutletCodes(new ArrayList<>(request.getOutletIds()));}
 
         Beat updatedBeat = beatRepository.save(beat);
+        syncOutletBeatLinks(previousBeatId, updatedBeat, previousOutletRefs);
         return mapToResponse(updatedBeat);
+    }
+
+    /**
+     * Keeps outlet.beatId in step with the beat after a save: outlets removed from the beat are released,
+     * and the outlets now in the beat point at it (also covers a change of the beat's own beatId).
+     */
+    private void syncOutletBeatLinks(String previousBeatId, Beat savedBeat, List<String> previousOutletRefs) {
+        List<String> currentOutletRefs = savedBeat.getOutletCodes() != null
+                ? savedBeat.getOutletCodes()
+                : List.of();
+        Set<String> current = new LinkedHashSet<>(currentOutletRefs);
+        List<String> removedOutletRefs = previousOutletRefs.stream()
+                .filter(ref -> !current.contains(ref))
+                .toList();
+
+        outletService.releaseOutletsFromBeat(previousBeatId, removedOutletRefs);
+        outletService.assignOutletsToBeat(savedBeat.getBeatId(), currentOutletRefs);
     }
 
     @Override

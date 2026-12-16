@@ -6,6 +6,7 @@ import com.bnagritech.tradesphere.outlet.dto.*;
 import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import com.bnagritech.tradesphere.product.dto.ProductSummaryResponse;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -46,4 +47,16 @@ public interface OutletService {
     List<OutletSummaryResponse> getAllOutlets();
     List<OutletAddress> searchByCity(String city);
     List<OutletAddress> searchByState(String state);
+
+    /**
+     * Sets beatId on the given outlets, so they belong to the beat. Outlets are matched by id or outlet code.
+     * Called when a beat is created or its outlet list is saved.
+     */
+    void assignOutletsToBeat(String beatId, Collection<String> outletRefs);
+
+    /**
+     * Clears beatId on outlets removed from a beat. An outlet is only cleared while it still points at this beat,
+     * so an outlet already moved to another beat is left alone.
+     */
+    void releaseOutletsFromBeat(String beatId, Collection<String> outletRefs);
 }

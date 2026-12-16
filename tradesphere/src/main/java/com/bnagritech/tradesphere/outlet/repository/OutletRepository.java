@@ -6,6 +6,7 @@ import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,4 +24,6 @@ public interface OutletRepository extends MongoRepository<Outlet, String>, Outle
     List<Outlet> findByAddressStateIgnoreCase(String state);
     /** Outlets of a beat, used when planning visits. */
     List<Outlet> findByBeatIdAndStatusOrderByNameAsc(String beatId, OutletStatus status);
+    /** A beat's outlet list holds Mongo ids or outlet codes, so both are matched. */
+    List<Outlet> findByIdInOrOutletCodeIn(Collection<String> ids, Collection<String> outletCodes);
 }

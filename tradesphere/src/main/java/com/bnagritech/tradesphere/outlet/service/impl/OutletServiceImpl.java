@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -389,6 +390,60 @@ public class OutletServiceImpl implements OutletService {
                 .map(Outlet::getAddress)
                 .filter(address -> address != null)
                 .map(this::toAddress)
+                .toList();
+    }
+
+    // =====================================================================
+    // Beat links (outlet.beatId follows the beat's outlet list)
+    // =====================================================================
+
+    @Override
+    public void assignOutletsToBeat(String beatId, Collection<String> outletRefs) {
+        List<String> refs = cleanRefs(outletRefs);
+        if (blankToNull(beatId) == null || refs.isEmpty()) {
+            return;
+        }
+
+        List<Outlet> changed = new ArrayList<>();
+        for (Outlet outlet : outletRepository.findByIdInOrOutletCodeIn(refs, refs)) {
+            if (!beatId.equals(outlet.getBeatId())) {
+                outlet.setBeatId(beatId);
+                changed.add(outlet);
+            }
+        }
+        if (!changed.isEmpty()) {
+            outletRepository.saveAll(changed);
+        }
+    }
+
+    @Override
+    public void releaseOutletsFromBeat(String beatId, Collection<String> outletRefs) {
+        List<String> refs = cleanRefs(outletRefs);
+        if (blankToNull(beatId) == null || refs.isEmpty()) {
+            return;
+        }
+
+        List<Outlet> changed = new ArrayList<>();
+        for (Outlet outlet : outletRepository.findByIdInOrOutletCodeIn(refs, refs)) {
+            // Only clear outlets that still point at this beat; an outlet moved to another beat keeps its link
+            if (beatId.equals(outlet.getBeatId())) {
+                outlet.setBeatId(null);
+                changed.add(outlet);
+            }
+        }
+        if (!changed.isEmpty()) {
+            outletRepository.saveAll(changed);
+        }
+    }
+
+    private List<String> cleanRefs(Collection<String> refs) {
+        if (refs == null) {
+            return List.of();
+        }
+        return refs.stream()
+                .map(this::blankToNull)
+                .filter(ref -> ref != null)
+                .distinct()
                 .toList();
     }
 

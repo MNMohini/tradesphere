@@ -3,10 +3,13 @@ package com.bnagritech.tradesphere.beat.service.impl;
 import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.auth.dto.UserSummaryResponse;
 import com.bnagritech.tradesphere.auth.repository.UserRepository;
+import com.bnagritech.tradesphere.beat.dto.BeatsRequest;
 import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.UserStatus;
+import com.bnagritech.tradesphere.outlet.service.OutletService;
+import com.bnagritech.tradesphere.territory.model.Territory;
 import com.bnagritech.tradesphere.territory.repository.TerritoryRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +26,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -39,8 +44,62 @@ class BeatServiceImplTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private OutletService outletService;
+
     @InjectMocks
     private BeatServiceImpl beatService;
+
+    @Test
+    void createBeatPointsItsOutletsAtTheNewBeat() {
+        Territory territory = Territory.builder().territoryId("TERR-1").build();
+        when(territoryRepository.findByTerritoryId("TERR-1")).thenReturn(Optional.of(territory));
+        when(beatRepository.save(any(Beat.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        beatService.createBeat(BeatsRequest.builder()
+                .beatId("BEAT-9")
+                .territoryId("TERR-1")
+                .outletIds(List.of("outlet-1", "OUT-000002"))
+                .build());
+
+        verify(outletService).assignOutletsToBeat("BEAT-9", List.of("outlet-1", "OUT-000002"));
+    }
+
+    @Test
+    void updateBeatReleasesOutletsTakenOutAndPointsTheCurrentOnesAtTheBeat() {
+        Beat beat = Beat.builder()
+                .beatId("BEAT-7")
+                .outletCodes(new ArrayList<>(List.of("outlet-1", "outlet-2")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-7")).thenReturn(Optional.of(beat));
+        when(beatRepository.save(beat)).thenReturn(beat);
+
+        beatService.updateBeat("BEAT-7", BeatsRequest.builder()
+                .beatId("BEAT-7")
+                .outletIds(List.of("outlet-2", "outlet-3"))
+                .build());
+
+        verify(outletService).releaseOutletsFromBeat("BEAT-7", List.of("outlet-1"));
+        verify(outletService).assignOutletsToBeat("BEAT-7", List.of("outlet-2", "outlet-3"));
+    }
+
+    @Test
+    void renamingBeatReleasesDroppedOutletsFromTheOldBeatId() {
+        Beat beat = Beat.builder()
+                .beatId("BEAT-OLD")
+                .outletCodes(new ArrayList<>(List.of("outlet-1", "outlet-2")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-OLD")).thenReturn(Optional.of(beat));
+        when(beatRepository.save(beat)).thenReturn(beat);
+
+        beatService.updateBeat("BEAT-OLD", BeatsRequest.builder()
+                .beatId("BEAT-NEW")
+                .outletIds(List.of("outlet-1"))
+                .build());
+
+        verify(outletService).releaseOutletsFromBeat("BEAT-OLD", List.of("outlet-2"));
+        verify(outletService).assignOutletsToBeat("BEAT-NEW", List.of("outlet-1"));
+    }
 
     @Test
     void salesOfficerCanAssignBeatToPromoterThroughSupervisorAndAddAnotherAssignee() {
