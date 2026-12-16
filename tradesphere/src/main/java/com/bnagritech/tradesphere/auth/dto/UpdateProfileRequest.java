@@ -24,8 +24,10 @@ public class UpdateProfileRequest {
 
     private String phoneNumber;
 
+    // Legacy: a plain URL, not checked against ImageKit. Prefer profileImageFileId.
     @Size(max = 500)
     private String profileImageUrl;
 
-
+    // fileId of a picture uploaded with POST /api/media/upload?folder=PROFILE_PICTURE
+    private String profileImageFileId;
 }

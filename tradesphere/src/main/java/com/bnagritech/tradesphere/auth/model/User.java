@@ -2,6 +2,7 @@ package com.bnagritech.tradesphere.auth.model;
 
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.UserStatus;
+import com.bnagritech.tradesphere.imagekit.dto.MediaRef;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -51,7 +52,11 @@ public class User implements UserDetails {
     @Indexed(unique = true, sparse = true)
     private String phoneNumber;
 
+    // Public URL shown in the app. Kept in step with profileImage when a picture is uploaded through the app.
     private String profileImageUrl;
+
+    // The ImageKit file behind the picture (fileId needed to remove it later). Null for older URL-only pictures.
+    private MediaRef profileImage;
 
     // ---- Role and permissions ----
     private UserRole role;

@@ -24,6 +24,9 @@ import com.bnagritech.tradesphere.auth.service.UserService;
 import com.bnagritech.tradesphere.common.enums.LoginResult;
 import com.bnagritech.tradesphere.common.enums.UserStatus;
 import com.bnagritech.tradesphere.common.util.SimpleRateLimiter;
+import com.bnagritech.tradesphere.imagekit.dto.MediaFolder;
+import com.bnagritech.tradesphere.imagekit.dto.MediaRef;
+import com.bnagritech.tradesphere.imagekit.service.ImageKitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -68,6 +71,7 @@ public class AuthServiceImpl implements AuthService {
     private final EmailService emailService;
     private final SimpleRateLimiter rateLimiter;
     private final UserService userService;
+    private final ImageKitService imageKitService;
 
     private final SecureRandom random = new SecureRandom();
     @Value("${app.jwt.refresh-token-days:30}")
@@ -373,11 +377,40 @@ public class AuthServiceImpl implements AuthService {
             user.setProfileImageUrl(r.getProfileImageUrl());
         }
 
+        // A picture uploaded through the app is checked against ImageKit before it is linked to the user
+        MediaRef replacedImage = null;
+        if (r.getProfileImageFileId() != null) {
+            MediaRef image = imageKitService.verifyUploadedFile(
+                    r.getProfileImageFileId(), MediaFolder.PROFILE_PICTURE, user.getId());
+            MediaRef previous = user.getProfileImage();
+            if (previous != null && previous.getFileId() != null && !previous.getFileId().equals(image.getFileId())) {
+                replacedImage = previous;
+            }
+            user.setProfileImage(image);
+            user.setProfileImageUrl(image.getUrl());
+        }
+
         user.setUpdatedBy(user.getId());
+        User saved;
         try {
-            return userService.toResponse(userRepository.save(user));
+            saved = userRepository.save(user);
         } catch (DuplicateKeyException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email or phone number is already used by another user");
+        }
+
+        // The old picture is removed only after the new one is saved
+        if (replacedImage != null) {
+            removeOldPicture(replacedImage);
+        }
+        return userService.toResponse(saved);
+    }
+
+    /** Best effort: a failed delete is logged and does not fail the profile update. */
+    private void removeOldPicture(MediaRef oldImage) {
+        try {
+            imageKitService.delete(oldImage.getFileId());
+        } catch (RuntimeException e) {
+            log.warn("Could not delete old profile picture {}: {}", oldImage.getFileId(), e.getMessage());
         }
     }
 
