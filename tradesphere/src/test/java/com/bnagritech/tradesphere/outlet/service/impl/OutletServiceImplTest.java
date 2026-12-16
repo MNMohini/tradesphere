@@ -5,11 +5,18 @@ import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
+import com.bnagritech.tradesphere.common.enums.VisitStatus;
 import com.bnagritech.tradesphere.common.util.SequenceGenerator;
+import com.bnagritech.tradesphere.distributor.model.Distributor;
+import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
+import com.bnagritech.tradesphere.order.repository.OrderRepository;
 import com.bnagritech.tradesphere.outlet.dto.UpdateOutletStatusRequest;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.model.OutletStatusHistory;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
+import com.bnagritech.tradesphere.visit.model.Visit;
+import com.bnagritech.tradesphere.visit.model.VisitOutlet;
+import com.bnagritech.tradesphere.visit.repository.VisitRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -28,6 +35,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,6 +48,15 @@ class OutletServiceImplTest {
 
     @Mock
     private BeatRepository beatRepository;
+
+    @Mock
+    private VisitRepository visitRepository;
+
+    @Mock
+    private DistributorRepository distributorRepository;
+
+    @Mock
+    private OrderRepository orderRepository;
 
     @Mock
     private SequenceGenerator sequenceGenerator;
@@ -73,6 +90,84 @@ class OutletServiceImplTest {
 
         verify(outletRepository).delete(outlet);
         verify(beatRepository, never()).saveAll(any());
+    }
+
+    private static VisitOutlet visitEntry(String outletCode, VisitStatus status) {
+        return VisitOutlet.builder().outletCode(outletCode).status(status).build();
+    }
+
+    @Test
+    void deletingAnOutletRemovesItFromPlannedVisitsAndDeletesVisitsLeftEmpty() {
+        Outlet outlet = Outlet.builder().id("id-1").outletCode("OUT-000001").build();
+        Visit withOtherOutlet = Visit.builder().id("v-1").visitId("VI000000001").status(VisitStatus.PLANNED)
+                .outletCodes(new ArrayList<>(List.of("OUT-000001", "OUT-000002")))
+                .outletVisits(new ArrayList<>(List.of(
+                        visitEntry("OUT-000001", VisitStatus.PLANNED),
+                        visitEntry("OUT-000002", VisitStatus.PLANNED))))
+                .build();
+        Visit onlyThisOutlet = Visit.builder().id("v-2").visitId("VI000000002").status(VisitStatus.PLANNED)
+                .outletCodes(new ArrayList<>(List.of("OUT-000001")))
+                .outletVisits(new ArrayList<>(List.of(visitEntry("OUT-000001", VisitStatus.PLANNED))))
+                .build();
+        Visit completed = Visit.builder().id("v-3").visitId("VI000000003").status(VisitStatus.COMPLETED)
+                .outletCodes(new ArrayList<>(List.of("OUT-000001")))
+                .outletVisits(new ArrayList<>(List.of(visitEntry("OUT-000001", VisitStatus.COMPLETED))))
+                .build();
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(outlet));
+        when(visitRepository.findByOutletCodesIn(List.of("id-1", "OUT-000001")))
+                .thenReturn(List.of(withOtherOutlet, onlyThisOutlet, completed));
+        when(orderRepository.existsByVisitId("VI000000002")).thenReturn(false);
+
+        outletService.deleteOutlet("OUT-000001", ADMIN);
+
+        assertEquals(List.of("OUT-000002"), withOtherOutlet.getOutletCodes());
+        assertEquals(List.of("OUT-000002"), withOtherOutlet.getOutletVisits().stream()
+                .map(VisitOutlet::getOutletCode).toList());
+        assertEquals(VisitStatus.PLANNED, withOtherOutlet.getStatus());
+        verify(visitRepository).saveAll(List.of(withOtherOutlet));
+        verify(visitRepository).deleteAll(List.of(onlyThisOutlet));
+        // A completed visit is history and is left as it was
+        assertEquals(List.of("OUT-000001"), completed.getOutletCodes());
+        assertEquals(VisitStatus.COMPLETED, completed.getOutletVisits().get(0).getStatus());
+        verify(outletRepository).delete(outlet);
+    }
+
+    @Test
+    void plannedVisitThatAlreadyHasOrdersIsCancelledInsteadOfDeleted() {
+        Outlet outlet = Outlet.builder().id("id-1").outletCode("OUT-000001").build();
+        Visit visit = Visit.builder().id("v-4").visitId("VI000000004").status(VisitStatus.PLANNED)
+                .outletCodes(new ArrayList<>(List.of("OUT-000001")))
+                .outletVisits(new ArrayList<>(List.of(visitEntry("OUT-000001", VisitStatus.PLANNED))))
+                .build();
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(outlet));
+        when(visitRepository.findByOutletCodesIn(List.of("id-1", "OUT-000001"))).thenReturn(List.of(visit));
+        when(orderRepository.existsByVisitId("VI000000004")).thenReturn(true);
+
+        outletService.deleteOutlet("OUT-000001", ADMIN);
+
+        assertEquals(VisitStatus.CANCELLED, visit.getStatus());
+        assertEquals("Outlet was deleted", visit.getCancellationReason());
+        assertEquals(List.of(), visit.getOutletCodes());
+        verify(visitRepository).saveAll(List.of(visit));
+        verify(visitRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    void deletingAnOutletRemovesItFromDistributorsThatServeIt() {
+        Outlet outlet = Outlet.builder().id("id-1").outletCode("OUT-000001").build();
+        Distributor distributor = Distributor.builder().distributorId("DIST-1")
+                .associatedOutlets(new ArrayList<>(List.of("OUT-000001", "OUT-000002")))
+                .build();
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(outlet));
+        when(distributorRepository.findByAssociatedOutletsIn(List.of("id-1", "OUT-000001")))
+                .thenReturn(List.of(distributor));
+
+        outletService.deleteOutlet("OUT-000001", ADMIN);
+
+        assertEquals(List.of("OUT-000002"), distributor.getAssociatedOutlets());
+        assertNotNull(distributor.getUpdatedAt());
+        assertEquals(ADMIN.getUsername(), distributor.getUpdatedBy());
+        verify(distributorRepository).saveAll(List.of(distributor));
     }
 
     @Test

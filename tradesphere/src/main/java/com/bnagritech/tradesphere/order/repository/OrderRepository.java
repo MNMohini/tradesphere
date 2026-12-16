@@ -32,6 +32,9 @@ public interface OrderRepository extends MongoRepository<Order, String>, OrderRe
     List<Order> findByVisitIdOrderByOrderDateDesc(String visitId);
 
     long countByVisitIdAndStatusNotIn(String visitId, Collection<OrderStatus> statuses);
+
+    boolean existsByVisitId(String visitId);
+
     /** For example a rep's own DRAFT orders. */
     List<Order> findByCreatedByAndStatusOrderByOrderDateDesc(String createdBy, OrderStatus status);
 

@@ -5,8 +5,12 @@ import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
+import com.bnagritech.tradesphere.common.enums.VisitStatus;
 import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
 import com.bnagritech.tradesphere.common.util.SequenceGenerator;
+import com.bnagritech.tradesphere.distributor.model.Distributor;
+import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
+import com.bnagritech.tradesphere.order.repository.OrderRepository;
 import com.bnagritech.tradesphere.outlet.dto.CreateOutletRequest;
 import com.bnagritech.tradesphere.outlet.dto.NearByOutletRequest;
 import com.bnagritech.tradesphere.outlet.dto.NearByOutletResponse;
@@ -25,6 +29,10 @@ import com.bnagritech.tradesphere.outlet.repository.OutletFilter;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.outlet.service.OutletService;
 import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
+import com.bnagritech.tradesphere.visit.model.Visit;
+import com.bnagritech.tradesphere.visit.model.VisitOutlet;
+import com.bnagritech.tradesphere.visit.model.VisitStatusHistory;
+import com.bnagritech.tradesphere.visit.repository.VisitRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,6 +52,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -53,6 +62,9 @@ public class OutletServiceImpl implements OutletService {
     private static final int DEFAULT_SEARCH_LIMIT = 100;
     private static final int DEFAULT_NEARBY_RADIUS_METERS = 500;
     private static final int DEFAULT_NEARBY_LIMIT = 20;
+
+    // Visits that are still open: their PLANNED outlets are removed when the outlet is deleted
+    private static final Set<VisitStatus> OPEN_VISIT_STATUSES = EnumSet.of(VisitStatus.PLANNED, VisitStatus.IN_PROGRESS);
 
     // Roles that may create outlets
     private static final Set<UserRole> CREATE_ROLES = EnumSet.of(
@@ -77,6 +89,9 @@ public class OutletServiceImpl implements OutletService {
 
     private final OutletRepository outletRepository;
     private final BeatRepository beatRepository;
+    private final VisitRepository visitRepository;
+    private final DistributorRepository distributorRepository;
+    private final OrderRepository orderRepository;
     private final SequenceGenerator sequenceGenerator;
 
     // application.properties:  app.outlet.require-approval / app.outlet.duplicate-radius-meters
@@ -350,9 +365,10 @@ public class OutletServiceImpl implements OutletService {
     public void deleteOutlet(String outletCode, User currentUser) {
         Outlet outlet = outletRepository.findByOutletCode(outletCode)
                 .orElseThrow(this::notFound);
-        outletRepository.delete(outlet);
 
-        // Beats list their outlets by Mongo id or outlet code: drop both so no beat keeps a dangling reference
+        // Beats, planned visits and distributors list their outlets by Mongo id or outlet code: drop both
+        // so nothing keeps a dangling reference. This runs before the outlet is removed, so if it fails
+        // part-way the outlet still exists and the delete can simply be retried.
         List<String> refs = new ArrayList<>();
         if (outlet.getId() != null) {
             refs.add(outlet.getId());
@@ -361,6 +377,10 @@ public class OutletServiceImpl implements OutletService {
             refs.add(outlet.getOutletCode());
         }
         removeRefsFromBeats(refs);
+        removeRefsFromPlannedVisits(refs, currentUser);
+        removeRefsFromDistributors(refs, currentUser);
+
+        outletRepository.delete(outlet);
     }
 
     @Override
@@ -479,6 +499,90 @@ public class OutletServiceImpl implements OutletService {
         if (!beats.isEmpty()) {
             beatRepository.saveAll(beats);
         }
+    }
+
+    /**
+     * Takes the outlet out of planned visits. Only entries still PLANNED are removed, so visits already checked
+     * in or completed keep their history. A visit left with no outlets is deleted; if it already has orders it
+     * is cancelled instead, so those orders keep their visit.
+     */
+    private void removeRefsFromPlannedVisits(List<String> refs, User currentUser) {
+        if (refs.isEmpty()) {
+            return;
+        }
+        String by = currentUser != null ? currentUser.getId() : "system";
+        Instant now = Instant.now();
+        List<Visit> toSave = new ArrayList<>();
+        List<Visit> toDelete = new ArrayList<>();
+
+        for (Visit visit : visitRepository.findByOutletCodesIn(refs)) {
+            if (!OPEN_VISIT_STATUSES.contains(visit.getStatus())) {
+                continue;
+            }
+            boolean removedEntry = visit.getOutletVisits().removeIf(
+                    o -> o.getStatus() == VisitStatus.PLANNED && refs.contains(o.getOutletCode()));
+
+            // outletCodes follows the outlet entries: drop a code only when no entry of the visit still uses it
+            Set<String> stillListed = visit.getOutletVisits().stream()
+                    .map(VisitOutlet::getOutletCode)
+                    .collect(Collectors.toSet());
+            boolean removedCode = visit.getOutletCodes().removeIf(
+                    code -> refs.contains(code) && !stillListed.contains(code));
+
+            if (!removedEntry && !removedCode) {
+                continue;
+            }
+            if (visit.getStatus() == VisitStatus.PLANNED
+                    && visit.getOutletCodes().isEmpty() && visit.getOutletVisits().isEmpty()) {
+                if (orderRepository.existsByVisitId(visit.getVisitId())) {
+                    String reason = "Outlet was deleted";
+                    visit.setStatus(VisitStatus.CANCELLED);
+                    visit.setCancellationReason(reason);
+                    visit.getStatusHistory().add(VisitStatusHistory.builder()
+                            .fromStatus(VisitStatus.PLANNED)
+                            .toStatus(VisitStatus.CANCELLED)
+                            .updatedBy(by)
+                            .remarks(reason)
+                            .updatedAt(now)
+                            .build());
+                    visit.setUpdatedBy(by);
+                    toSave.add(visit);
+                } else {
+                    toDelete.add(visit);
+                }
+            } else {
+                visit.setUpdatedBy(by);
+                toSave.add(visit);
+            }
+        }
+
+        if (!toDelete.isEmpty()) {
+            visitRepository.deleteAll(toDelete);
+        }
+        if (!toSave.isEmpty()) {
+            visitRepository.saveAll(toSave);
+        }
+    }
+
+    /** Removes the given outlet refs from every distributor that serves them (used when an outlet is deleted). */
+    private void removeRefsFromDistributors(List<String> refs, User currentUser) {
+        if (refs.isEmpty()) {
+            return;
+        }
+        List<Distributor> distributors = distributorRepository.findByAssociatedOutletsIn(refs);
+        if (distributors.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        for (Distributor distributor : distributors) {
+            List<String> remaining = distributor.getAssociatedOutlets().stream()
+                    .filter(ref -> !refs.contains(ref))
+                    .toList();
+            distributor.setAssociatedOutlets(new ArrayList<>(remaining));
+            distributor.setUpdatedAt(now);
+            distributor.setUpdatedBy(currentUser != null ? currentUser.getUsername() : null);
+        }
+        distributorRepository.saveAll(distributors);
     }
 
     private List<String> cleanRefs(Collection<String> refs) {
