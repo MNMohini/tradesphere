@@ -25,6 +25,9 @@ public interface VisitRepository extends MongoRepository<Visit, String>, VisitRe
     /** Visits whose outlet list holds any of these refs (outlet Mongo ids or outlet codes). */
     List<Visit> findByOutletCodesIn(Collection<String> outletRefs);
 
+    /** Visits in any of the given statuses (used by the startup sweep for open visits). */
+    List<Visit> findByStatusIn(Collection<VisitStatus> statuses);
+
     /** Visits for a beat on one day, across all assigned users. */
     List<Visit> findByBeatIdAndVisitDayAndStatusIn(
             String beatId, String visitDay, Collection<VisitStatus> statuses);

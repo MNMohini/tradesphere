@@ -30,10 +30,12 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -168,6 +170,61 @@ class OutletServiceImplTest {
         assertNotNull(distributor.getUpdatedAt());
         assertEquals(ADMIN.getUsername(), distributor.getUpdatedBy());
         verify(distributorRepository).saveAll(List.of(distributor));
+    }
+
+    // Startup sweep: removes links left behind by outlets deleted before the delete cleaned them up
+
+    @Test
+    void startupSweepRemovesLinksToOutletsThatNoLongerExist() {
+        Visit visit = Visit.builder().id("v-5").visitId("VI000000005").status(VisitStatus.PLANNED)
+                .outletCodes(new ArrayList<>(List.of("OUT-000001", "OUT-000002")))
+                .outletVisits(new ArrayList<>(List.of(
+                        visitEntry("OUT-000001", VisitStatus.PLANNED),
+                        visitEntry("OUT-000002", VisitStatus.PLANNED))))
+                .build();
+        Distributor distributor = Distributor.builder().distributorId("DIST-2")
+                .associatedOutlets(new ArrayList<>(List.of("OUT-000001", "OUT-000002")))
+                .build();
+        when(visitRepository.findByStatusIn(anyCollection())).thenReturn(List.of(visit));
+        when(distributorRepository.findAll()).thenReturn(List.of(distributor));
+        // Only OUT-000002 still exists
+        when(outletRepository.findByIdInOrOutletCodeIn(anyCollection(), anyCollection()))
+                .thenReturn(List.of(Outlet.builder().outletCode("OUT-000002").build()));
+        when(visitRepository.findByOutletCodesIn(anyCollection())).thenReturn(List.of(visit));
+        when(distributorRepository.findByAssociatedOutletsIn(anyCollection())).thenReturn(List.of(distributor));
+
+        outletService.removeLinksToDeletedOutlets();
+
+        assertEquals(List.of("OUT-000002"), visit.getOutletCodes());
+        assertEquals(List.of("OUT-000002"), distributor.getAssociatedOutlets());
+        verify(visitRepository).saveAll(List.of(visit));
+        verify(distributorRepository).saveAll(List.of(distributor));
+    }
+
+    @Test
+    void startupSweepLeavesLinksAloneWhenEveryOutletStillExists() {
+        Visit visit = Visit.builder().id("v-6").visitId("VI000000006").status(VisitStatus.PLANNED)
+                .outletCodes(new ArrayList<>(List.of("OUT-000001")))
+                .outletVisits(new ArrayList<>(List.of(visitEntry("OUT-000001", VisitStatus.PLANNED))))
+                .build();
+        when(visitRepository.findByStatusIn(anyCollection())).thenReturn(List.of(visit));
+        when(distributorRepository.findAll()).thenReturn(List.of());
+        when(outletRepository.findByIdInOrOutletCodeIn(anyCollection(), anyCollection()))
+                .thenReturn(List.of(Outlet.builder().outletCode("OUT-000001").build()));
+
+        outletService.removeLinksToDeletedOutlets();
+
+        assertEquals(List.of("OUT-000001"), visit.getOutletCodes());
+        verify(visitRepository, never()).saveAll(any());
+        verify(distributorRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void startupSweepFailureIsLoggedAndDoesNotStopStartup() {
+        when(visitRepository.findByStatusIn(anyCollection())).thenThrow(new RuntimeException("database unavailable"));
+
+        assertDoesNotThrow(() -> outletService.removeLinksToDeletedOutlets());
+        verify(visitRepository, never()).saveAll(any());
     }
 
     @Test

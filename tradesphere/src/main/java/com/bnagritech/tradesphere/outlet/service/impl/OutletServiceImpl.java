@@ -36,6 +36,8 @@ import com.bnagritech.tradesphere.visit.repository.VisitRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.http.HttpStatus;
@@ -383,6 +385,40 @@ public class OutletServiceImpl implements OutletService {
         outletRepository.delete(outlet);
     }
 
+    /**
+     * Startup sweep for links left behind by outlets deleted before planned visits and distributors were cleaned
+     * on delete. Removes the planned entries and distributor links that point at outlets which no longer exist.
+     * A failure is logged and never stops the application from starting.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void removeLinksToDeletedOutlets() {
+        try {
+            Set<String> referenced = new HashSet<>();
+            for (Visit visit : visitRepository.findByStatusIn(OPEN_VISIT_STATUSES)) {
+                if (visit.getOutletCodes() != null) {
+                    referenced.addAll(visit.getOutletCodes());
+                }
+            }
+            for (Distributor distributor : distributorRepository.findAll()) {
+                if (distributor.getAssociatedOutlets() != null) {
+                    referenced.addAll(distributor.getAssociatedOutlets());
+                }
+            }
+            referenced.remove(null);
+
+            Set<String> existing = findExistingOutletRefs(referenced);
+            List<String> gone = referenced.stream().filter(ref -> !existing.contains(ref)).toList();
+            if (gone.isEmpty()) {
+                return;
+            }
+            removeRefsFromPlannedVisits(gone, null);
+            removeRefsFromDistributors(gone, null);
+            log.info("Removed links to {} deleted outlet(s) from planned visits and distributors: {}", gone.size(), gone);
+        } catch (RuntimeException e) {
+            log.warn("Could not remove links to deleted outlets: {}", e.getMessage());
+        }
+    }
+
     @Override
     public List<OutletSummaryResponse> getAllOutlets() {
         return outletRepository.findAll()
@@ -580,7 +616,7 @@ public class OutletServiceImpl implements OutletService {
                     .toList();
             distributor.setAssociatedOutlets(new ArrayList<>(remaining));
             distributor.setUpdatedAt(now);
-            distributor.setUpdatedBy(currentUser != null ? currentUser.getUsername() : null);
+            distributor.setUpdatedBy(currentUser != null ? currentUser.getUsername() : "system");
         }
         distributorRepository.saveAll(distributors);
     }
