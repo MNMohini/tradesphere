@@ -444,7 +444,7 @@ class VisitServiceImplTest {
                 .id("promoter-id")
                 .userName("promoter")
                 .fullName("Priya Promoter")
-                .managerId("manager-id")
+                .managerUsername("manager-id")
                 .role(UserRole.PROMOTER)
                 .status(UserStatus.ACTIVE)
                 .build();
@@ -491,7 +491,7 @@ class VisitServiceImplTest {
                 .id("rep-id")
                 .userName("ravi.rep")
                 .fullName("Ravi Rep")
-                .managerId("Mohan.Manager")
+                .managerUsername("Mohan.Manager")
                 .role(UserRole.SALES_REPRESENTATIVE)
                 .status(UserStatus.ACTIVE)
                 .build();

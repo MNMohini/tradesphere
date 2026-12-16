@@ -131,7 +131,7 @@ public class BeatServiceImpl implements BeatService {
                         .fullName(user.getFullName())
                         .phoneNumber(user.getPhoneNumber())
                         .role(user.getRole())
-                        .managerId(user.getManagerId())
+                        .managerId(user.getManagerUsername())
                         .status(user.getStatus())
                         .lastLoginAt(user.getLastLoginAt())
                         .build())
@@ -216,7 +216,7 @@ public class BeatServiceImpl implements BeatService {
             }
 
             List<User> nextLevel = new ArrayList<>();
-            for (User report : userRepository.findByManagerIdIn(managerReferences)) {
+            for (User report : userRepository.findByManagerUsernameIn(managerReferences)) {
                 User parent = level.stream()
                         .filter(candidate -> isManagedBy(report, candidate))
                         .findFirst()
@@ -242,10 +242,10 @@ public class BeatServiceImpl implements BeatService {
     }
 
     private boolean isManagedBy(User report, User manager) {
-        String managerId = report.getManagerId();
-        return managerId != null && (
-                manager.getId() != null && managerId.equalsIgnoreCase(manager.getId())
-                        || manager.getUsername() != null && managerId.equalsIgnoreCase(manager.getUsername())
+        String managerUsername = report.getManagerUsername();
+        return managerUsername != null && (
+                manager.getId() != null && managerUsername.equalsIgnoreCase(manager.getId())
+                        || manager.getUsername() != null && managerUsername.equalsIgnoreCase(manager.getUsername())
         );
     }
 

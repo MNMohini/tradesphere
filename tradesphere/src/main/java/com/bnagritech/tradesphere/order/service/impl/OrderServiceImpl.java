@@ -1015,7 +1015,7 @@ public class OrderServiceImpl implements OrderService {
                 .map(Order::getCreatedBy)
                 .map(reference -> findUser(usersByReference, reference))
                 .filter(Objects::nonNull)
-                .map(User::getManagerId)
+                .map(User::getManagerUsername)
                 .filter(Objects::nonNull)
                 .filter(reference -> findUser(usersByReference, reference) == null)
                 .distinct()
@@ -1048,7 +1048,7 @@ public class OrderServiceImpl implements OrderService {
 
     private OrderSummaryResponse toSummary(Order order, Map<String, User> usersByReference) {
         User creator = findUser(usersByReference, order.getCreatedBy());
-        User manager = creator == null ? null : findUser(usersByReference, creator.getManagerId());
+        User manager = creator == null ? null : findUser(usersByReference, creator.getManagerUsername());
         return OrderSummaryResponse.builder()
                 .id(order.getId())
                 .orderNumber(order.getOrderNumber())

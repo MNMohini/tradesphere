@@ -15,7 +15,7 @@ public record UserFilter(
         String keyword,
         UserRole role,
         UserStatus status,
-        String managerId,
+        String managerUsername,
         String territoryId,
         int limit
 ) {

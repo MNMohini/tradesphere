@@ -22,13 +22,13 @@ public interface UserRepository extends MongoRepository<User, String>, UserRepos
     /** True if at least one user has this role (used to create the first admin only once). */
     boolean existsByRole(UserRole role);
 
-    /** Direct reports of a manager. */
-    List<User> findByManagerId(String managerId);
+    /** Direct reports of a manager, by the manager's user name. */
+    List<User> findByManagerUsername(String managerUsername);
 
-    List<User> findByManagerIdIn(Collection<String> managerIds);
+    List<User> findByManagerUsernameIn(Collection<String> managerUsernames);
 
     /** Used to stop a manager being deactivated while active people still report to them. */
-    boolean existsByManagerIdAndStatus(String managerId, UserStatus status);
+    boolean existsByManagerUsernameAndStatus(String managerUsername, UserStatus status);
 
     /** Everyone below a user in the hierarchy: "path" is an array, so this matches arrays that contain the id. */
     List<User> findByPath(String userId);

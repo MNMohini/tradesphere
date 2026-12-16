@@ -398,6 +398,11 @@ public class AuthServiceImpl implements AuthService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email or phone number is already used by another user");
         }
 
+        if (r.getFullName() != null) {
+            // Direct reports copy the manager's full name, so they are updated too
+            userRepository.updateManagerFullName(saved.getUsername(), saved.getFullName());
+        }
+
         // The old picture is removed only after the new one is saved
         if (replacedImage != null) {
             removeOldPicture(replacedImage);

@@ -49,7 +49,7 @@ class UserServiceImplTest {
         User employee = User.builder()
                 .id("employee-id")
                 .userName("sales-rep")
-                .managerId("akhand")
+                .managerUsername("akhand")
                 .build();
         when(userRepository.findById("akhand")).thenReturn(Optional.empty());
         when(userRepository.findByUserName("akhand")).thenReturn(Optional.of(manager));
@@ -71,7 +71,7 @@ class UserServiceImplTest {
         User employee = User.builder()
                 .id("employee-id")
                 .userName("sales-rep")
-                .managerId(manager.getId())
+                .managerUsername(manager.getId())
                 .build();
         when(userRepository.findById(manager.getId())).thenReturn(Optional.of(manager));
 
@@ -89,11 +89,11 @@ class UserServiceImplTest {
                 .fullName("Akhand Upadhyay")
                 .role(UserRole.AREA_MANAGER)
                 .build();
-        User managedById = User.builder().id("rep-1").userName("rep-one").managerId("manager-id").build();
-        User managedByUserName = User.builder().id("rep-2").userName("rep-two").managerId("akhand").build();
-        User managerGone = User.builder().id("rep-3").userName("rep-three").managerId("deleted-id").build();
+        User managedById = User.builder().id("rep-1").userName("rep-one").managerUsername("manager-id").build();
+        User managedByUserName = User.builder().id("rep-2").userName("rep-two").managerUsername("akhand").build();
+        User managerGone = User.builder().id("rep-3").userName("rep-three").managerUsername("deleted-id").build();
         User actor = User.builder().id("actor-id").userName("actor").role(UserRole.AREA_MANAGER).build();
-        when(userRepository.findByManagerId("actor-id")).thenReturn(List.of(managedById, managedByUserName, managerGone));
+        when(userRepository.findByManagerUsername("actor")).thenReturn(List.of(managedById, managedByUserName, managerGone));
         when(userRepository.findAllById(any())).thenReturn(List.of(manager));
         when(userRepository.findByUserNameIn(any())).thenReturn(List.of(manager));
 

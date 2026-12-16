@@ -242,12 +242,12 @@ class BeatServiceImplTest {
     }
 
     private void stubTeam(User... team) {
-        when(userRepository.findByManagerIdIn(anyCollection())).thenAnswer(invocation -> {
+        when(userRepository.findByManagerUsernameIn(anyCollection())).thenAnswer(invocation -> {
             Collection<String> references = invocation.getArgument(0);
             return List.of(team).stream()
-                    .filter(user -> user.getManagerId() != null
+                    .filter(user -> user.getManagerUsername() != null
                             && references.stream().anyMatch(reference ->
-                            reference.equalsIgnoreCase(user.getManagerId())))
+                            reference.equalsIgnoreCase(user.getManagerUsername())))
                     .toList();
         });
     }
@@ -256,7 +256,7 @@ class BeatServiceImplTest {
         return User.builder()
                 .id(id)
                 .userName(userName)
-                .managerId(managerId)
+                .managerUsername(managerId)
                 .role(role)
                 .status(UserStatus.ACTIVE)
                 .build();

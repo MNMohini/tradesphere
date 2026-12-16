@@ -158,7 +158,8 @@ public class UserServiceImpl implements UserService {
     private TempPasswordResponse createUserInternal(CreateUserRequest r, User actor) {
         UserRole role = r.getRole();
         List<String> path = new ArrayList<>();
-        String managerId = null;
+        String managerUsername = null;
+        String managerFullName = null;
 
         if (role == UserRole.ADMIN) {
             if (actor.getRole() != UserRole.ADMIN) {
@@ -182,7 +183,8 @@ public class UserServiceImpl implements UserService {
             if (!allowed) {
                 throw forbidden("You can create users only under yourself or under someone below you");
             }
-            managerId = manager.getUsername();
+            managerUsername = manager.getUsername();
+            managerFullName = manager.getFullName();
             path.addAll(manager.getPath());
             path.add(manager.getUsername());
         }
@@ -212,7 +214,8 @@ public class UserServiceImpl implements UserService {
                 .email(email)
                 .phoneNumber(r.getPhoneNumber())
                 .role(role)
-                .managerId(managerId)
+                .managerUsername(managerUsername)
+                .managerFullName(managerFullName)
                 .path(path)
                 .territoryIds(new ArrayList<>(territoryIds))
                 .status(UserStatus.ACTIVE)
@@ -268,7 +271,8 @@ public class UserServiceImpl implements UserService {
                 .email(email)
                 .phoneNumber(r.getPhoneNumber())
                 .role(r.getRole())
-                .managerId(manager.getId())
+                .managerUsername(manager.getUsername())
+                .managerFullName(manager.getFullName())
                 .path(path)
                 .status(UserStatus.PENDING_APPROVAL)
                 .mustChangePassword(false)
@@ -416,7 +420,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public List<UserSummaryResponse> getMyTeam(User actor) {
-        return toSummaries(userRepository.findByManagerId(actor.getId()));
+        return toSummaries(userRepository.findByManagerUsername(actor.getUsername()));
     }
 
     @Override
@@ -450,7 +454,12 @@ public class UserServiceImpl implements UserService {
         if (r.getTerritoryIds() != null) target.setTerritoryIds(new ArrayList<>(r.getTerritoryIds()));
 
         target.setUpdatedBy(actor.getUsername());
-        return toResponse(saveUnique(target));
+        User saved = saveUnique(target);
+        if (r.getFullName() != null) {
+            // Direct reports copy the manager's full name, so they are updated too
+            userRepository.updateManagerFullName(saved.getUsername(), saved.getFullName());
+        }
+        return toResponse(saved);
     }
 
     @Override
@@ -469,7 +478,7 @@ public class UserServiceImpl implements UserService {
             throw badRequest("remarks (the reason) are required when a user is " + to);
         }
         // Stopping a manager would leave their team without anyone to approve their work
-        if (to != UserStatus.ACTIVE && userRepository.existsByManagerIdAndStatus(target.getId(), UserStatus.ACTIVE)) {
+        if (to != UserStatus.ACTIVE && userRepository.existsByManagerUsernameAndStatus(target.getUsername(), UserStatus.ACTIVE)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "This user still has active team members. Move them to another manager first.");
         }
@@ -526,7 +535,8 @@ public class UserServiceImpl implements UserService {
             descendant.setUpdatedBy(actor.getId());
             changed.add(descendant);
         }
-        target.setManagerId(newManager.getId());
+        target.setManagerUsername(newManager.getUsername());
+        target.setManagerFullName(newManager.getFullName());
         target.setPath(newPrefix);
         target.setUpdatedBy(actor.getUsername());
         changed.add(target);
@@ -664,7 +674,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserResponse toResponse(User u) {
-        User manager = findManager(u.getManagerId());
+        User manager = findManager(u.getManagerUsername());
         String managerName = manager == null ? null : blankToNull(manager.getFullName());
         if (manager != null && managerName == null) {
             managerName = manager.getUsername();
@@ -678,7 +688,7 @@ public class UserServiceImpl implements UserService {
                 .phoneNumber(u.getPhoneNumber())
                 .profileImageUrl(u.getProfileImageUrl())
                 .role(u.getRole())
-                .managerId(u.getManagerId())
+                .managerId(u.getManagerUsername())
                 .managerName(managerName)
                 .managerRole(manager == null ? null : manager.getRole())
                 .territoryIds(u.getTerritoryIds())
@@ -704,7 +714,7 @@ public class UserServiceImpl implements UserService {
     private List<UserSummaryResponse> toSummaries(List<User> users) {
         Map<String, String> managerNames = resolveManagerNames(users);
         return users.stream()
-                .map(u -> toSummary(u, u.getManagerId() == null ? null : managerNames.get(u.getManagerId())))
+                .map(u -> toSummary(u, u.getManagerUsername() == null ? null : managerNames.get(u.getManagerUsername())))
                 .toList();
     }
 
@@ -715,7 +725,7 @@ public class UserServiceImpl implements UserService {
                 .fullName(u.getFullName())
                 .phoneNumber(u.getPhoneNumber())
                 .role(u.getRole())
-                .managerId(u.getManagerId())
+                .managerId(u.getManagerUsername())
                 .managerName(managerName)
                 .status(u.getStatus())
                 .lastLoginAt(u.getLastLoginAt())
@@ -723,14 +733,14 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
-     * Display name of each manager referenced by these users, keyed by the managerId stored on the user.
-     * A managerId is a user id or a user name, so both are tried, the same way findManager does.
+     * Display name of each manager referenced by these users, keyed by the managerUsername stored on the user.
+     * The reference is tried as a user id and as a user name, the same way findManager does.
      */
     private Map<String, String> resolveManagerNames(Collection<User> users) {
         Set<String> references = new HashSet<>();
         for (User u : users) {
-            if (!isBlank(u.getManagerId())) {
-                references.add(u.getManagerId());
+            if (!isBlank(u.getManagerUsername())) {
+                references.add(u.getManagerUsername());
             }
         }
         Map<String, String> names = new HashMap<>();

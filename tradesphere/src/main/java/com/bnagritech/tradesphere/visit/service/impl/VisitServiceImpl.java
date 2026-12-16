@@ -787,7 +787,7 @@ public class VisitServiceImpl implements VisitService {
     }
 
     private String managerIdFor(Visit visit, User visitor) {
-        String managerId = visitor == null ? null : blankToNull(visitor.getManagerId());
+        String managerId = visitor == null ? null : blankToNull(visitor.getManagerUsername());
         if (managerId == null && visitor != null) {
             managerId = lastNonBlank(visitor.getPath());
         }

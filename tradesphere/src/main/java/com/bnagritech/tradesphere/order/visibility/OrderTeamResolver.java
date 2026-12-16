@@ -41,21 +41,21 @@ public class OrderTeamResolver {
                 break;
             }
 
-            List<User> reports = userRepository.findByManagerIdIn(managerReferences);
+            List<User> reports = userRepository.findByManagerUsernameIn(managerReferences);
             Map<String, User> parentsByReference = new LinkedHashMap<>();
             parents.forEach(parent -> identityValues(parent).forEach(
                     reference -> parentsByReference.put(reference, parent)));
             List<User> nextLevel = new ArrayList<>();
             for (User report : reports) {
-                User manager = parentsByReference.get(report.getManagerId());
+                User manager = parentsByReference.get(report.getManagerUsername());
                 if (manager == null || !isAllowedChild(manager, report)
                         || report.getId() == null || !seenIds.add(report.getId())) {
                     continue;
                 }
                 descendantsById.put(report.getId(), report);
-                if (report.getManagerId() != null) {
+                if (report.getManagerUsername() != null) {
                     reportsByManagerReference
-                            .computeIfAbsent(report.getManagerId(), ignored -> new ArrayList<>())
+                            .computeIfAbsent(report.getManagerUsername(), ignored -> new ArrayList<>())
                             .add(report);
                 }
                 nextLevel.add(report);

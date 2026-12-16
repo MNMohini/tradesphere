@@ -55,11 +55,11 @@ class OrderTeamResolverTest {
 
         users.addAll(List.of(
                 nationalHead, firstRsm, secondRsm, asm, secondAsm, so, otherSo, sr, supervisor, promoter));
-        when(userRepository.findByManagerIdIn(anyCollection())).thenAnswer(invocation -> {
+        when(userRepository.findByManagerUsernameIn(anyCollection())).thenAnswer(invocation -> {
             Set<?> managerReferences = Set.copyOf((java.util.Collection<?>) invocation.getArgument(0));
             return users.stream()
-                    .filter(user -> user.getManagerId() != null
-                            && managerReferences.contains(user.getManagerId()))
+                    .filter(user -> user.getManagerUsername() != null
+                            && managerReferences.contains(user.getManagerUsername()))
                     .toList();
         });
         lenient().when(userRepository.findById(anyString())).thenAnswer(invocation ->
@@ -96,7 +96,7 @@ class OrderTeamResolverTest {
         assertTrue(resolver.canViewOrder(firstRsm, oldTeamOrder));
         assertFalse(resolver.canViewOrder(secondRsm, oldTeamOrder));
 
-        sr.setManagerId(otherSo.getUsername());
+        sr.setManagerUsername(otherSo.getUsername());
 
         assertFalse(resolver.canViewOrder(firstRsm, oldTeamOrder));
         assertTrue(resolver.canViewOrder(secondRsm, oldTeamOrder));
@@ -133,7 +133,7 @@ class OrderTeamResolverTest {
 
     @Test
     void promoterCannotBePlacedUnderSalesRepresentativeForVisibility() {
-        promoter.setManagerId(sr.getUsername());
+        promoter.setManagerUsername(sr.getUsername());
 
         assertFalse(resolver.resolve(sr).contains(promoter.getId()));
         assertFalse(resolver.canViewOrder(promoter, Order.builder().createdBy(promoter.getId()).build()));
@@ -143,7 +143,7 @@ class OrderTeamResolverTest {
         return User.builder()
                 .id(id)
                 .userName(username)
-                .managerId(managerId)
+                .managerUsername(managerId)
                 .role(role)
                 .fullName(username)
                 .build();

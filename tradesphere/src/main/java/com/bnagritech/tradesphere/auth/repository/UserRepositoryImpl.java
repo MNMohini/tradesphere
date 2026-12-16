@@ -6,6 +6,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,8 +43,8 @@ public class UserRepositoryImpl implements UserRepositoryCustom {
         if (f.status() != null) {
             conditions.add(Criteria.where("status").is(f.status()));
         }
-        if (hasText(f.managerId())) {
-            conditions.add(Criteria.where("managerId").is(f.managerId()));
+        if (hasText(f.managerUsername())) {
+            conditions.add(Criteria.where("managerUsername").is(f.managerUsername()));
         }
         if (hasText(f.territoryId())) {
             conditions.add(Criteria.where("territoryIds").is(f.territoryId()));
@@ -56,6 +57,13 @@ public class UserRepositoryImpl implements UserRepositoryCustom {
         query.with(Sort.by(Sort.Direction.ASC, "fullName")).limit(f.limit());
 
         return mongoTemplate.find(query, User.class);
+    }
+
+    @Override
+    public long updateManagerFullName(String managerUsername, String managerFullName) {
+        Query query = Query.query(Criteria.where("managerUsername").is(managerUsername));
+        Update update = Update.update("managerFullName", managerFullName);
+        return mongoTemplate.updateMulti(query, update, User.class).getModifiedCount();
     }
 
     private boolean hasText(String value) {

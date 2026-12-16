@@ -65,8 +65,12 @@ public class User implements UserDetails {
     private Set<String> permissions = new HashSet<>();
 
     // ---- Hierarchy ----
+    // The manager's user name (login). Null for admins.
     @Indexed
-    private String managerId;
+    private String managerUsername;
+
+    // The manager's full name, copied from the manager. Kept in step when the manager's full name changes.
+    private String managerFullName;
 
     // Ids of everyone above this user, from the top down. Other modules copy it to decide who can see what.
     @Indexed
