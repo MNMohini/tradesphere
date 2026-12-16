@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -71,6 +72,7 @@ public class OutletController {
     }
 
     // PUT /api/outlets/{outletId}
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/update/{outletId}")
     public ResponseEntity<OutletResponse> updateOutlet(
             @PathVariable String outletId,
@@ -80,6 +82,7 @@ public class OutletController {
     }
 
     // PATCH /api/outlets/{outletId}/status
+    @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/{outletId}/status")
     public ResponseEntity<OutletResponse> updateOutletStatus(
             @PathVariable String outletId,
@@ -87,6 +90,7 @@ public class OutletController {
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(outletService.updateOutletStatus(outletId, request, currentUser));
     }
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/delete/{outletCode}")
     public ResponseEntity<String> deleteOutletByCode(
             @PathVariable String outletCode,
@@ -105,6 +109,7 @@ public class OutletController {
             @PathVariable String state){
         return ResponseEntity.ok(outletService.searchByState(state));
     }
+
    @GetMapping("/getAll")
     public ResponseEntity<List<OutletSummaryResponse>> getAllOutlets() {
         return ResponseEntity.ok(outletService.getAllOutlets());
