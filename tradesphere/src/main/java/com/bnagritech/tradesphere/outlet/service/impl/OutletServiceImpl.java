@@ -257,6 +257,10 @@ public class OutletServiceImpl implements OutletService {
 
     @Override
     public OutletResponse updateOutletStatus(String outletId, UpdateOutletStatusRequest request, User currentUser) {
+        // Only an admin may change an outlet's status (approve, block, deactivate, reactivate, resubmit)
+        require(currentUser != null && currentUser.getRole() == UserRole.ADMIN,
+                "Only an admin can change the status of an outlet");
+
         Outlet outlet = loadVisibleOutlet(outletId, currentUser);
 
         OutletStatus from = outlet.getStatus();
@@ -265,19 +269,9 @@ public class OutletServiceImpl implements OutletService {
             throw badRequest("Cannot change an outlet from " + from + " to " + to);
         }
 
-        boolean creator = isCreator(outlet, currentUser);
-        boolean approver = isApprover(outlet, currentUser);
-
-        switch (to) {
-            case ACTIVE, BLOCKED, INACTIVE ->
-                    require(approver, "Only a manager above the outlet's creator can set status " + to);
-            case PENDING_APPROVAL ->
-                    require(creator, "Only the person who created the outlet can resubmit it");
-        }
-
         String reason = blankToNull(request.getRemarks());
         if ((to == OutletStatus.BLOCKED || to == OutletStatus.INACTIVE) && reason == null) {
-            throw badRequest("remarks (the reason) are required when an outlet is " + to);
+            throw badRequest("remarks are required when an outlet is " + to);
         }
 
         outlet.setStatus(to);
