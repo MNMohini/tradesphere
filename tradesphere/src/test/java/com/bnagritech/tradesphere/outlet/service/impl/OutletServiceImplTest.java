@@ -1,6 +1,8 @@
 package com.bnagritech.tradesphere.outlet.service.impl;
 
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.beat.model.Beat;
+import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.util.SequenceGenerator;
@@ -37,10 +39,41 @@ class OutletServiceImplTest {
     private OutletRepository outletRepository;
 
     @Mock
+    private BeatRepository beatRepository;
+
+    @Mock
     private SequenceGenerator sequenceGenerator;
 
     @InjectMocks
     private OutletServiceImpl outletService;
+
+    @Test
+    void deletingAnOutletRemovesItsIdAndCodeFromEveryBeatThatListsIt() {
+        Outlet outlet = Outlet.builder().id("id-1").outletCode("OUT-000001").build();
+        Beat beat = Beat.builder().beatId("BEAT-7")
+                .outletCodes(new ArrayList<>(List.of("id-1", "OUT-000002", "OUT-000001")))
+                .build();
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(outlet));
+        when(beatRepository.findByOutletCodesIn(List.of("id-1", "OUT-000001"))).thenReturn(List.of(beat));
+
+        outletService.deleteOutlet("OUT-000001", ADMIN);
+
+        verify(outletRepository).delete(outlet);
+        assertEquals(List.of("OUT-000002"), beat.getOutletCodes());
+        verify(beatRepository).saveAll(List.of(beat));
+    }
+
+    @Test
+    void deletingAnOutletNotInAnyBeatLeavesBeatsAlone() {
+        Outlet outlet = Outlet.builder().id("id-1").outletCode("OUT-000001").build();
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(outlet));
+        when(beatRepository.findByOutletCodesIn(List.of("id-1", "OUT-000001"))).thenReturn(List.of());
+
+        outletService.deleteOutlet("OUT-000001", ADMIN);
+
+        verify(outletRepository).delete(outlet);
+        verify(beatRepository, never()).saveAll(any());
+    }
 
     @Test
     void assignOutletsToBeatSetsBeatIdOnOutletsNotAlreadyInThatBeat() {

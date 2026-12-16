@@ -8,6 +8,7 @@ import com.bnagritech.tradesphere.product.dto.ProductSummaryResponse;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 public interface OutletService {
 
@@ -53,4 +54,10 @@ public interface OutletService {
      * so an outlet already moved to another beat is left alone.
      */
     void releaseOutletsFromBeat(String beatId, Collection<String> outletRefs);
+
+    /**
+     * Returns the given refs (outlet Mongo ids or outlet codes) that still belong to an outlet.
+     * Used to drop refs left behind by outlets that were deleted.
+     */
+    Set<String> findExistingOutletRefs(Collection<String> outletRefs);
 }

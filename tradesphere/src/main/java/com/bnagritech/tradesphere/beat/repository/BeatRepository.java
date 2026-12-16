@@ -23,6 +23,8 @@ public interface BeatRepository extends MongoRepository<Beat, String> {
     // TERRITORY BASED OPERATIONS
     List<Beat> findByTerritoryId(String territoryId);
     List<Beat> findByTerritoryIdIn(Collection<String> territoryIds);
+    // Beats whose outlet list holds any of these refs (outlet Mongo ids or outlet codes)
+    List<Beat> findByOutletCodesIn(Collection<String> outletRefs);
     // LOCATION SEARCH
     List<Beat> findBeatByCityIgnoreCase(String city);
     List<Beat> findBeatByStateIgnoreCase(String state);

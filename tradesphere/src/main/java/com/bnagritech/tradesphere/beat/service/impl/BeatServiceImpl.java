@@ -84,10 +84,7 @@ public class BeatServiceImpl implements BeatService {
     @Override
     public List<BeatsResponse> getAllBeats() {
 
-        return beatRepository.findAll()
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        return mapToResponses(beatRepository.findAll());
     }
 
     @Override
@@ -99,7 +96,7 @@ public class BeatServiceImpl implements BeatService {
                 .forEach(beat -> assignedBeats.put(beat.getBeatId(), beat));
         beatRepository.findByUserNameIgnoreCase(currentUser.getUsername())
                 .forEach(beat -> assignedBeats.put(beat.getBeatId(), beat));
-        return assignedBeats.values().stream().map(this::mapToResponse).toList();
+        return mapToResponses(assignedBeats.values());
     }
 
     @Override
@@ -116,10 +113,10 @@ public class BeatServiceImpl implements BeatService {
             return List.of();
         }
 
-        return beatRepository.findByTerritoryIdIn(territoryIds).stream()
+        List<Beat> visible = beatRepository.findByTerritoryIdIn(territoryIds).stream()
                 .filter(beat -> isUnassigned(beat) || isAssignedToTeam(beat, teamIds, teamNames))
-                .map(this::mapToResponse)
                 .toList();
+        return mapToResponses(visible);
     }
 
     @Override
@@ -320,10 +317,7 @@ public class BeatServiceImpl implements BeatService {
         if (beatList.isEmpty()){
             throw new ResourceNotFoundException("No beat is exists");
         }
-            return beatList
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        return mapToResponses(beatList);
     }
 
     @Override
@@ -333,10 +327,7 @@ public class BeatServiceImpl implements BeatService {
             throw new ResourceNotFoundException("No beat is exists");
         }
 
-          return beatList
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        return mapToResponses(beatList);
     }
 
     @Override
@@ -346,10 +337,7 @@ public class BeatServiceImpl implements BeatService {
         if (beatList.isEmpty()){
             throw new ResourceNotFoundException("No beat is exists");
         }
-          return beatList
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        return mapToResponses(beatList);
     }
 
     @Override
@@ -359,10 +347,7 @@ public class BeatServiceImpl implements BeatService {
         if (beatList.isEmpty()){
             throw new ResourceNotFoundException("No beat is exists");
         }
-        return beatList
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        return mapToResponses(beatList);
     }
 
     @Override
@@ -425,6 +410,32 @@ public class BeatServiceImpl implements BeatService {
     }
 
     private BeatsResponse mapToResponse(Beat beat) {
+        return mapToResponses(List.of(beat)).get(0);
+    }
+
+    /**
+     * Maps beats for a response. Outlet refs whose outlet was deleted are left out, so a beat never asks for
+     * an outlet that no longer exists. One lookup covers the whole list.
+     */
+    private List<BeatsResponse> mapToResponses(Collection<Beat> beats) {
+        Set<String> refs = new LinkedHashSet<>();
+        for (Beat beat : beats) {
+            if (beat.getOutletCodes() != null) {
+                beat.getOutletCodes().stream().filter(ref -> ref != null).forEach(refs::add);
+            }
+        }
+        Set<String> existing = refs.isEmpty() ? Set.of() : outletService.findExistingOutletRefs(refs);
+        return beats.stream()
+                .map(beat -> toBeatResponse(beat, existing))
+                .toList();
+    }
+
+    private BeatsResponse toBeatResponse(Beat beat, Set<String> existingOutletRefs) {
+        List<String> outletIds = beat.getOutletCodes() == null
+                ? new ArrayList<>()
+                : beat.getOutletCodes().stream()
+                        .filter(ref -> ref != null && existingOutletRefs.contains(ref))
+                        .toList();
 
         return BeatsResponse.builder()
                 .beatId(beat.getBeatId())
@@ -436,7 +447,7 @@ public class BeatServiceImpl implements BeatService {
                 .beatStatus(beat.getBeatStatus())
                 .state(beat.getState())
                 .city(beat.getCity())
-                .outletIds(beat.getOutletCodes())
+                .outletIds(outletIds)
                 .beatDays(beat.getBeatDays())
                 .frequency(beat.getFrequency())
                 .createdAt(beat.getCreatedAt())

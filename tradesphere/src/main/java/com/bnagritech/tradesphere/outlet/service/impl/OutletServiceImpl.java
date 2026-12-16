@@ -1,6 +1,8 @@
 package com.bnagritech.tradesphere.outlet.service.impl;
 
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.beat.model.Beat;
+import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
@@ -36,6 +38,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -73,6 +76,7 @@ public class OutletServiceImpl implements OutletService {
     );
 
     private final OutletRepository outletRepository;
+    private final BeatRepository beatRepository;
     private final SequenceGenerator sequenceGenerator;
 
     // application.properties:  app.outlet.require-approval / app.outlet.duplicate-radius-meters
@@ -346,7 +350,17 @@ public class OutletServiceImpl implements OutletService {
     public void deleteOutlet(String outletCode, User currentUser) {
         Outlet outlet = outletRepository.findByOutletCode(outletCode)
                 .orElseThrow(this::notFound);
-       outletRepository.delete(outlet);
+        outletRepository.delete(outlet);
+
+        // Beats list their outlets by Mongo id or outlet code: drop both so no beat keeps a dangling reference
+        List<String> refs = new ArrayList<>();
+        if (outlet.getId() != null) {
+            refs.add(outlet.getId());
+        }
+        if (outlet.getOutletCode() != null) {
+            refs.add(outlet.getOutletCode());
+        }
+        removeRefsFromBeats(refs);
     }
 
     @Override
@@ -427,6 +441,43 @@ public class OutletServiceImpl implements OutletService {
         }
         if (!changed.isEmpty()) {
             outletRepository.saveAll(changed);
+        }
+    }
+
+    @Override
+    public Set<String> findExistingOutletRefs(Collection<String> outletRefs) {
+        List<String> refs = cleanRefs(outletRefs);
+        if (refs.isEmpty()) {
+            return Set.of();
+        }
+
+        Set<String> existing = new HashSet<>();
+        for (Outlet outlet : outletRepository.findByIdInOrOutletCodeIn(refs, refs)) {
+            if (outlet.getId() != null) {
+                existing.add(outlet.getId());
+            }
+            if (outlet.getOutletCode() != null) {
+                existing.add(outlet.getOutletCode());
+            }
+        }
+        return existing;
+    }
+
+    /** Removes the given outlet refs from every beat that lists them (used when an outlet is deleted). */
+    private void removeRefsFromBeats(List<String> refs) {
+        if (refs.isEmpty()) {
+            return;
+        }
+
+        List<Beat> beats = beatRepository.findByOutletCodesIn(refs);
+        for (Beat beat : beats) {
+            List<String> remaining = beat.getOutletCodes().stream()
+                    .filter(ref -> !refs.contains(ref))
+                    .toList();
+            beat.setOutletCodes(new ArrayList<>(remaining));
+        }
+        if (!beats.isEmpty()) {
+            beatRepository.saveAll(beats);
         }
     }
 

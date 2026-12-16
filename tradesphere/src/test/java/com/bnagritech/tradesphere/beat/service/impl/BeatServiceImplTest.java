@@ -4,6 +4,7 @@ import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.auth.dto.UserSummaryResponse;
 import com.bnagritech.tradesphere.auth.repository.UserRepository;
 import com.bnagritech.tradesphere.beat.dto.BeatsRequest;
+import com.bnagritech.tradesphere.beat.dto.BeatsResponse;
 import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.UserRole;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -99,6 +101,20 @@ class BeatServiceImplTest {
 
         verify(outletService).releaseOutletsFromBeat("BEAT-OLD", List.of("outlet-2"));
         verify(outletService).assignOutletsToBeat("BEAT-NEW", List.of("outlet-1"));
+    }
+
+    @Test
+    void beatResponseLeavesOutOutletsThatWereDeleted() {
+        Beat beat = Beat.builder()
+                .beatId("BEAT-7")
+                .outletCodes(new ArrayList<>(List.of("id-1", "id-deleted", "OUT-000002")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-7")).thenReturn(Optional.of(beat));
+        when(outletService.findExistingOutletRefs(anyCollection())).thenReturn(Set.of("id-1", "OUT-000002"));
+
+        BeatsResponse response = beatService.getBeatById("BEAT-7");
+
+        assertEquals(List.of("id-1", "OUT-000002"), response.getOutletIds());
     }
 
     @Test
