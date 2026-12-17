@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -325,7 +326,9 @@ class MdmServiceImplTest {
         MdmUploadResponse response = service.upload("BEAT", xlsx(BEAT_HEADERS, validBeatRow("BEAT-N1")), true, admin);
 
         assertEquals(MdmRowResult.Status.VALID, response.getRows().get(0).getStatus());
-        verifyNoInteractions(beatService);
+        // The dry run asks whether the outlets are free (read only), but never creates the beat
+        verify(beatService).requireOutletsAvailableForBeat("BEAT-N1", List.of("OUT-000001"));
+        verify(beatService, never()).createBeat(any());
     }
 
     @Test

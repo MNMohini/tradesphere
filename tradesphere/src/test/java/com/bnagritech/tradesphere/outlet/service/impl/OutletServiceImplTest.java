@@ -10,6 +10,7 @@ import com.bnagritech.tradesphere.common.util.SequenceGenerator;
 import com.bnagritech.tradesphere.distributor.model.Distributor;
 import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
 import com.bnagritech.tradesphere.order.repository.OrderRepository;
+import com.bnagritech.tradesphere.outlet.dto.UpdateOutletRequest;
 import com.bnagritech.tradesphere.outlet.dto.UpdateOutletStatusRequest;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.model.OutletStatusHistory;
@@ -27,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -256,6 +258,52 @@ class OutletServiceImplTest {
         assertNull(stillInBeat.getBeatId());
         assertEquals("BEAT-9", movedToOtherBeat.getBeatId());
         verify(outletRepository).saveAll(List.of(stillInBeat));
+    }
+
+    @Test
+    void findOutletsInOtherBeatsReportsOutletsOwnedByAnotherBeatByBeatIdOrByThatBeatsList() {
+        Outlet inOtherBeat = Outlet.builder().id("id-1").outletCode("OUT-000001").beatId("BEAT-OLD").build();
+        Outlet inThisBeat = Outlet.builder().id("id-2").outletCode("OUT-000002").beatId("BEAT-7").build();
+        Outlet listedElsewhere = Outlet.builder().id("id-3").outletCode("OUT-000003").build();
+        when(outletRepository.findByIdInOrOutletCodeIn(List.of("id-1", "id-2", "id-3"), List.of("id-1", "id-2", "id-3")))
+                .thenReturn(List.of(inOtherBeat, inThisBeat, listedElsewhere));
+        Beat thisBeat = Beat.builder().beatId("BEAT-7").outletCodes(new ArrayList<>(List.of("id-2"))).build();
+        Beat otherBeat = Beat.builder().beatId("BEAT-3").outletCodes(new ArrayList<>(List.of("id-3"))).build();
+        when(beatRepository.findByOutletCodesIn(anyCollection())).thenReturn(List.of(thisBeat, otherBeat));
+        when(beatRepository.findByBeatIdIn(anyCollection()))
+                .thenReturn(List.of(Beat.builder().beatId("BEAT-OLD").build()));
+
+        Map<String, String> taken = outletService.findOutletsInOtherBeats("BEAT-7", List.of("id-1", "id-2", "id-3"));
+
+        assertEquals(Map.of("OUT-000001", "BEAT-OLD", "OUT-000003", "BEAT-3"), taken);
+    }
+
+    @Test
+    void findOutletsInOtherBeatsIgnoresABeatIdLeftOverFromADeletedBeat() {
+        Outlet orphaned = Outlet.builder().id("id-1").outletCode("OUT-000001").beatId("BEAT-GONE").build();
+        when(outletRepository.findByIdInOrOutletCodeIn(List.of("id-1"), List.of("id-1"))).thenReturn(List.of(orphaned));
+        when(beatRepository.findByBeatIdIn(anyCollection())).thenReturn(List.of());
+
+        // BEAT-GONE was deleted and never cleared the outlet, so the outlet is free to join another beat
+        assertEquals(Map.of(), outletService.findOutletsInOtherBeats("BEAT-9", List.of("id-1")));
+    }
+
+    @Test
+    void updateOutletRefusesToMoveAnOutletThatIsAlreadyInAnotherBeat() {
+        Outlet outlet = Outlet.builder().id("id-1").outletCode("OUT-000001").beatId("BEAT-OLD")
+                .status(OutletStatus.ACTIVE).build();
+        when(outletRepository.findById("id-1")).thenReturn(Optional.of(outlet));
+        when(outletRepository.findByIdInOrOutletCodeIn(List.of("id-1"), List.of("id-1"))).thenReturn(List.of(outlet));
+        when(beatRepository.findByBeatIdIn(anyCollection()))
+                .thenReturn(List.of(Beat.builder().beatId("BEAT-OLD").build()));
+        UpdateOutletRequest request = UpdateOutletRequest.builder().beatId("BEAT-9").build();
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> outletService.updateOutlet("id-1", request, ADMIN));
+
+        assertEquals(409, ex.getStatusCode().value());
+        assertEquals("BEAT-OLD", outlet.getBeatId());
+        verify(outletRepository, never()).save(any());
     }
 
     @Test

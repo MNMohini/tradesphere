@@ -640,8 +640,8 @@ public class MdmServiceImpl implements MdmService {
     }
 
     /**
-     * Checks that the territory exists, the beat code is free, and every outlet exists.
-     * BeatServiceImpl.createBeat reports these with generic errors, so they are checked here first.
+     * Checks that the territory exists, the beat code is free, every outlet exists, and no outlet is already in
+     * another beat. BeatServiceImpl.createBeat reports these with generic errors, so they are checked here first.
      */
     private void requireBeatReferences(BeatsRequest request) {
         if (territoryRepository.findByTerritoryId(request.getTerritoryId()).isEmpty()) {
@@ -655,6 +655,7 @@ public class MdmServiceImpl implements MdmService {
                 throw badRequest("Outlet not found: " + outletCode);
             }
         }
+        beatService.requireOutletsAvailableForBeat(request.getBeatId(), request.getOutletIds());
     }
 
     // ---- Distributors --------------------------------------------------

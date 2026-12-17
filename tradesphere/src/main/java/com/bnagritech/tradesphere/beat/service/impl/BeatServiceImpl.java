@@ -51,6 +51,9 @@ public class BeatServiceImpl implements BeatService {
             throw new RuntimeException("Beat ID already exists: " + request.getBeatId());
         }
 
+        // Checked before the beat is saved, so a refused outlet leaves nothing half-written
+        requireOutletsAvailableForBeat(request.getBeatId(), request.getOutletIds());
+
         Beat beat = Beat.builder()
                 .beatId(request.getBeatId())
                 .territoryId(territory.getTerritoryId())
@@ -359,6 +362,13 @@ public class BeatServiceImpl implements BeatService {
         List<String> previousOutletRefs = beat.getOutletCodes() != null
                 ? new ArrayList<>(beat.getOutletCodes())
                 : new ArrayList<>();
+        if (request.getOutletIds() != null) {
+            // Only outlets being added are checked; outlets already in this beat stay as they are
+            List<String> added = request.getOutletIds().stream()
+                    .filter(ref -> ref != null && !previousOutletRefs.contains(ref))
+                    .toList();
+            requireOutletsAvailableForBeat(previousBeatId, added);
+        }
         beat.setBeatId(request.getBeatId());
         beat.setTerritoryId(request.getTerritoryId());
         beat.setBeatStatus(request.getBeatStatus());
@@ -407,6 +417,19 @@ public class BeatServiceImpl implements BeatService {
                 .orElseThrow(
                         ()-> new ResourceNotFoundException("Beat Id not found"));
         beatRepository.delete(beat);
+    }
+
+    @Override
+    public void requireOutletsAvailableForBeat(String beatId, Collection<String> outletRefs) {
+        Map<String, String> taken = outletService.findOutletsInOtherBeats(beatId, outletRefs);
+        if (!taken.isEmpty()) {
+            String details = taken.entrySet().stream()
+                    .map(entry -> entry.getKey() + " (in beat " + entry.getValue() + ")")
+                    .collect(Collectors.joining(", "));
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "An outlet can belong to only one beat. Already in another beat: " + details
+                            + ". Remove it from that beat first.");
+        }
     }
 
     private BeatsResponse mapToResponse(Beat beat) {

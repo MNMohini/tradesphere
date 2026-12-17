@@ -8,6 +8,7 @@ import com.bnagritech.tradesphere.product.dto.ProductSummaryResponse;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public interface OutletService {
@@ -60,4 +61,11 @@ public interface OutletService {
      * Used to drop refs left behind by outlets that were deleted.
      */
     Set<String> findExistingOutletRefs(Collection<String> outletRefs);
+
+    /**
+     * Outlets (given by id or outlet code) that already belong to a beat other than beatId. An outlet belongs to a
+     * beat when its beatId points at that beat, or when that beat lists it. Returns outlet code -> the beat it is in.
+     * Used so an outlet is never added to a second beat.
+     */
+    Map<String, String> findOutletsInOtherBeats(String beatId, Collection<String> outletRefs);
 }

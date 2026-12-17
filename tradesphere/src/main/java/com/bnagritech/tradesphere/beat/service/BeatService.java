@@ -6,6 +6,7 @@ import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.auth.dto.UserSummaryResponse;
 import com.bnagritech.tradesphere.common.enums.BeatStatus;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface BeatService {
@@ -26,5 +27,7 @@ public interface BeatService {
     // DASHBOARD FILTERS
     List<BeatsResponse> getByBeatStatus(BeatStatus status);
     void deleteBeat(String beatId);
+    // OUTLET RULE: an outlet can belong to only one beat. Throws 409 if any of these outlets is in another beat.
+    void requireOutletsAvailableForBeat(String beatId, Collection<String> outletRefs);
 }
 

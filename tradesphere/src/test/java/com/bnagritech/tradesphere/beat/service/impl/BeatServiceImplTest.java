@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -115,6 +116,47 @@ class BeatServiceImplTest {
         BeatsResponse response = beatService.getBeatById("BEAT-7");
 
         assertEquals(List.of("id-1", "OUT-000002"), response.getOutletIds());
+    }
+
+    @Test
+    void createBeatRefusesAnOutletThatIsAlreadyInAnotherBeatAndSavesNothing() {
+        Territory territory = Territory.builder().territoryId("TERR-1").build();
+        when(territoryRepository.findByTerritoryId("TERR-1")).thenReturn(Optional.of(territory));
+        when(outletService.findOutletsInOtherBeats("BEAT-9", List.of("OUT-000002")))
+                .thenReturn(Map.of("OUT-000002", "BEAT-OLD"));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> beatService.createBeat(BeatsRequest.builder()
+                        .beatId("BEAT-9")
+                        .territoryId("TERR-1")
+                        .outletIds(List.of("OUT-000002"))
+                        .build()));
+
+        assertEquals(409, ex.getStatusCode().value());
+        verify(beatRepository, never()).save(any());
+        verify(outletService, never()).assignOutletsToBeat(any(), any());
+    }
+
+    @Test
+    void updateBeatRefusesToAddAnOutletAlreadyInAnotherBeatAndLeavesTheBeatUnchanged() {
+        Beat beat = Beat.builder()
+                .beatId("BEAT-7")
+                .outletCodes(new ArrayList<>(List.of("outlet-1")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-7")).thenReturn(Optional.of(beat));
+        // Only the outlet being added is checked; outlet-1 is already in this beat
+        when(outletService.findOutletsInOtherBeats("BEAT-7", List.of("outlet-9")))
+                .thenReturn(Map.of("OUT-000009", "BEAT-3"));
+
+        assertThrows(ResponseStatusException.class, () -> beatService.updateBeat("BEAT-7", BeatsRequest.builder()
+                .beatId("BEAT-7")
+                .outletIds(List.of("outlet-1", "outlet-9"))
+                .build()));
+
+        assertEquals(List.of("outlet-1"), beat.getOutletCodes());
+        verify(beatRepository, never()).save(any());
+        verify(outletService, never()).releaseOutletsFromBeat(any(), any());
+        verify(outletService, never()).assignOutletsToBeat(any(), any());
     }
 
     @Test

@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -265,6 +266,9 @@ public class OutletServiceImpl implements OutletService {
             outlet.setTerritoryId(request.getTerritoryId());
         }
         if (request.getBeatId() != null) {
+            if (!request.getBeatId().equals(outlet.getBeatId())) {
+                requireNotInAnotherBeat(request.getBeatId(), outlet);
+            }
             outlet.setBeatId(request.getBeatId());
         }
 
@@ -519,6 +523,56 @@ public class OutletServiceImpl implements OutletService {
         return existing;
     }
 
+    @Override
+    public Map<String, String> findOutletsInOtherBeats(String beatId, Collection<String> outletRefs) {
+        Map<String, String> taken = new LinkedHashMap<>();
+        List<String> refs = cleanRefs(outletRefs);
+        if (refs.isEmpty()) {
+            return taken;
+        }
+
+        List<Outlet> outlets = outletRepository.findByIdInOrOutletCodeIn(refs, refs);
+        // An outlet's own beatId says which beat it is in, but only while that beat exists: deleting a beat does
+        // not clear its outlets, and a leftover beatId must not block the outlet from joining another beat
+        Set<String> otherBeatIds = new HashSet<>();
+        for (Outlet outlet : outlets) {
+            if (outlet.getBeatId() != null && !outlet.getBeatId().equals(beatId)) {
+                otherBeatIds.add(outlet.getBeatId());
+            }
+        }
+        if (!otherBeatIds.isEmpty()) {
+            Set<String> existingBeatIds = beatRepository.findByBeatIdIn(otherBeatIds).stream()
+                    .map(Beat::getBeatId).collect(Collectors.toSet());
+            for (Outlet outlet : outlets) {
+                if (outlet.getBeatId() != null && !outlet.getBeatId().equals(beatId)
+                        && existingBeatIds.contains(outlet.getBeatId())) {
+                    taken.put(outletLabel(outlet), outlet.getBeatId());
+                }
+            }
+        }
+
+        // A beat that lists the outlet counts too, in case the outlet's own beatId was never set
+        Set<String> keys = new HashSet<>();
+        for (Outlet outlet : outlets) {
+            if (outlet.getId() != null) keys.add(outlet.getId());
+            if (outlet.getOutletCode() != null) keys.add(outlet.getOutletCode());
+        }
+        if (!keys.isEmpty()) {
+            for (Beat beat : beatRepository.findByOutletCodesIn(keys)) {
+                if (beat.getOutletCodes() == null || beatId != null && beatId.equals(beat.getBeatId())) {
+                    continue;
+                }
+                for (Outlet outlet : outlets) {
+                    if (beat.getOutletCodes().contains(outlet.getId())
+                            || beat.getOutletCodes().contains(outlet.getOutletCode())) {
+                        taken.putIfAbsent(outletLabel(outlet), beat.getBeatId());
+                    }
+                }
+            }
+        }
+        return taken;
+    }
+
     /** Removes the given outlet refs from every beat that lists them (used when an outlet is deleted). */
     private void removeRefsFromBeats(List<String> refs) {
         if (refs.isEmpty()) {
@@ -682,6 +736,20 @@ public class OutletServiceImpl implements OutletService {
         return outletRepository.findById(outletId)
                 .filter(outlet -> canView(outlet, user))
                 .orElseThrow(this::notFound);
+    }
+
+    /** An outlet can belong to only one beat: refuse to move it while it is still in another beat. */
+    private void requireNotInAnotherBeat(String beatId, Outlet outlet) {
+        Map<String, String> taken = findOutletsInOtherBeats(beatId, List.of(outlet.getId()));
+        if (!taken.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An outlet can belong to only one beat. "
+                    + outletLabel(outlet) + " is already in beat " + taken.values().iterator().next()
+                    + ". Remove it from that beat first.");
+        }
+    }
+
+    private String outletLabel(Outlet outlet) {
+        return outlet.getOutletCode() != null ? outlet.getOutletCode() : outlet.getId();
     }
 
     private Outlet ownedOrConflict(Outlet outlet, User user) {
