@@ -20,5 +20,5 @@ public class TerritoryStateDto {
     private String state;
 
     @Builder.Default
-    private List<String> districts = new ArrayList<>();
+    private List<String> cities = new ArrayList<>();
 }

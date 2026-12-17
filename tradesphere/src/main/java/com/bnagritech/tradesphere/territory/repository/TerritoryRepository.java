@@ -22,6 +22,4 @@ public interface TerritoryRepository extends MongoRepository<Territory,String> {
 
     // Same check on update, ignoring the territory being edited
     boolean existsByStatesStateIgnoreCaseAndIdNot(String state, String id);
-
-    boolean existsByCityIn(String cities);
 }

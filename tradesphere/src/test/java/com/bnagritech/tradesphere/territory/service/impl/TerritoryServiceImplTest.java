@@ -167,7 +167,7 @@ class TerritoryServiceImplTest {
     void getReturnsStatesNested() {
         Territory saved = Territory.builder().territoryId("TER-01").territoryName("South")
                 .states(List.of(TerritoryState.builder().state("Karnataka")
-                        .districts(List.of("Mysuru")).build()))
+                        .cities(List.of("Mysuru")).build()))
                 .build();
         when(territoryRepository.findByTerritoryId("TER-01")).thenReturn(Optional.of(saved));
 

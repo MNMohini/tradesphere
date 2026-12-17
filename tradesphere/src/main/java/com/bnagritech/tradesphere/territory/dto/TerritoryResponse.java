@@ -13,5 +13,4 @@ public class TerritoryResponse {
     private String territoryName;
     private List<String> beatId;
     private List<TerritoryStateDto> states;
-    private List<String> city;
 }

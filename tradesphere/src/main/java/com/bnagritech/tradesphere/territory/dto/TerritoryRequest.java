@@ -23,8 +23,6 @@ public class TerritoryRequest {
     @Valid
     private List<TerritoryStateDto> states;
 
-    private List<String> city;
-
     private LocalDateTime createdAt;
     private Instant updatedAt;
 }

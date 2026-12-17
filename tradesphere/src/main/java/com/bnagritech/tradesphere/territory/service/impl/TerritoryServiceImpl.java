@@ -65,23 +65,11 @@ public class TerritoryServiceImpl implements TerritoryService {
 
         List<TerritoryState> states = toStates(request.getStates(), null);
 
-        List<String> cities = request.getCity() != null ? request.getCity() : new ArrayList<>();
-        Set<String> uniqueCities = new HashSet<>();
-        for (String city : cities) {
-            if (!uniqueCities.add(city)) {
-                throw new ResourceAlreadyExistsException("Duplicate city in request: " + city);
-            }
-            if (territoryRepository.existsByCityIn(city)) {
-                throw new ResourceAlreadyExistsException("City " + city + " is already assigned to another territory");
-            }
-        }
-
         Territory territory = Territory.builder()
                 .territoryId(request.getTerritoryId())
                 .territoryName(request.getTerritoryName())
                 .beatId(new ArrayList<>(beatIds))
                 .states(states)
-                .city(new ArrayList<>(cities))
                 .createdAt(LocalDateTime.now())
                 .updatedAt(Instant.now())
                 .build();
@@ -132,9 +120,6 @@ public class TerritoryServiceImpl implements TerritoryService {
                 ? new ArrayList<>(request.getBeatId())
                 : new ArrayList<>());
         territory.setStates(states);
-        territory.setCity(request.getCity() != null
-                ? new ArrayList<>(request.getCity())
-                : new ArrayList<>());
         territory.setUpdatedAt(Instant.now());
 
         return mapToResponse(territoryRepository.save(territory));
@@ -168,10 +153,10 @@ public class TerritoryServiceImpl implements TerritoryService {
 
             List<Map<String, Object>> states = new ArrayList<>();
             if (oldStates.size() == 1) {
-                states.add(Map.of("state", oldStates.get(0), "districts", oldDistricts));
+                states.add(Map.of("state", oldStates.get(0), "cities", oldDistricts));
             } else {
                 for (String state : oldStates) {
-                    states.add(Map.of("state", state, "districts", List.of()));
+                    states.add(Map.of("state", state, "cities", List.of()));
                 }
                 if (!oldDistricts.isEmpty()) {
                     needsReview.add(territoryId);
@@ -222,8 +207,8 @@ public class TerritoryServiceImpl implements TerritoryService {
 
             List<String> districts = new ArrayList<>();
             Set<String> seenDistricts = new HashSet<>();
-            if (dto.getDistricts() != null) {
-                for (String raw : dto.getDistricts()) {
+            if (dto.getCities() != null) {
+                for (String raw : dto.getCities()) {
                     if (raw == null || raw.isBlank()) {
                         continue;
                     }
@@ -236,7 +221,7 @@ public class TerritoryServiceImpl implements TerritoryService {
                 }
             }
 
-            result.add(TerritoryState.builder().state(state).districts(districts).build());
+            result.add(TerritoryState.builder().state(state).cities(districts).build());
         }
         return result;
     }
@@ -259,7 +244,7 @@ public class TerritoryServiceImpl implements TerritoryService {
             for (TerritoryState state : territory.getStates()) {
                 states.add(TerritoryStateDto.builder()
                         .state(state.getState())
-                        .districts(state.getDistricts() != null ? new ArrayList<>(state.getDistricts()) : new ArrayList<>())
+                        .cities(state.getCities() != null ? new ArrayList<>(state.getCities()) : new ArrayList<>())
                         .build());
             }
         }
@@ -269,7 +254,6 @@ public class TerritoryServiceImpl implements TerritoryService {
                 .territoryName(territory.getTerritoryName())
                 .beatId(territory.getBeatId())
                 .states(states)
-                .city(territory.getCity())
                 .build();
     }
 }

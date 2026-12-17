@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One state of a territory, with the districts that belong to it. Embedded inside Territory. */
+/** One state of a territory, with the cities that belong to it. Embedded inside Territory. */
 @Data
 @Builder
 @AllArgsConstructor
@@ -18,5 +18,5 @@ public class TerritoryState {
     private String state;
 
     @Builder.Default
-    private List<String> districts = new ArrayList<>();
+    private List<String> cities = new ArrayList<>();
 }

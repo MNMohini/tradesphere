@@ -28,7 +28,6 @@ public class Territory {
     // Each state with its own districts. Replaces the old flat "state" and "district" lists.
     @Builder.Default
     private List<TerritoryState> states = new ArrayList<>();
-    private List<String> city;
     private LocalDateTime createdAt;
     private Instant updatedAt;
     private String updatedBy;
