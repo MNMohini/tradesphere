@@ -25,7 +25,7 @@ public class Territory {
     private String territoryName;
     private List<String> beatId;
 
-    // Each state with its own districts. Replaces the old flat "state" and "district" lists.
+    // Each state with its own cities. Replaces the old flat "state" and "district" lists.
     @Builder.Default
     private List<TerritoryState> states = new ArrayList<>();
     private LocalDateTime createdAt;

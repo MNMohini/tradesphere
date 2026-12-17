@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A state and its districts, as sent to and returned from the territory API. */
+/** A state and its cities, as sent to and returned from the territory API. */
 @Data
 @Builder
 @AllArgsConstructor

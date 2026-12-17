@@ -205,23 +205,23 @@ public class TerritoryServiceImpl implements TerritoryService {
                 throw new ResourceAlreadyExistsException("State " + state + " is already assigned to another territory");
             }
 
-            List<String> districts = new ArrayList<>();
-            Set<String> seenDistricts = new HashSet<>();
+            List<String> cities = new ArrayList<>();
+            Set<String> seenCities = new HashSet<>();
             if (dto.getCities() != null) {
                 for (String raw : dto.getCities()) {
                     if (raw == null || raw.isBlank()) {
                         continue;
                     }
-                    String district = raw.trim();
-                    if (!seenDistricts.add(district.toLowerCase(Locale.ROOT))) {
+                    String city = raw.trim();
+                    if (!seenCities.add(city.toLowerCase(Locale.ROOT))) {
                         throw new ResourceAlreadyExistsException(
-                                "Duplicate district in state " + state + ": " + district);
+                                "Duplicate city in state " + state + ": " + city);
                     }
-                    districts.add(district);
+                    cities.add(city);
                 }
             }
 
-            result.add(TerritoryState.builder().state(state).cities(districts).build());
+            result.add(TerritoryState.builder().state(state).cities(cities).build());
         }
         return result;
     }

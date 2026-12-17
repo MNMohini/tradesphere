@@ -49,7 +49,7 @@ class TerritoryServiceImplTest {
     // ---- create ----
 
     @Test
-    void createSavesStatesWithTheirOwnDistricts() {
+    void createSavesStatesWithTheirOwnCities() {
         when(territoryRepository.save(any(Territory.class))).thenAnswer(inv -> inv.getArgument(0));
 
         TerritoryResponse response = service.createTerritory(request("TER-01", List.of(
@@ -63,7 +63,7 @@ class TerritoryServiceImplTest {
     }
 
     @Test
-    void sameDistrictNameIsAllowedUnderDifferentStates() {
+    void sameCityNameIsAllowedUnderDifferentStates() {
         when(territoryRepository.save(any(Territory.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // "Aurangabad" exists in both Bihar and Maharashtra
@@ -86,7 +86,7 @@ class TerritoryServiceImplTest {
     }
 
     @Test
-    void duplicateDistrictInsideOneStateIsRejected() {
+    void duplicateCityInsideOneStateIsRejected() {
         assertThrows(ResourceAlreadyExistsException.class,
                 () -> service.createTerritory(request("TER-04", List.of(
                         state("Karnataka", "Mysuru", "mysuru")))));

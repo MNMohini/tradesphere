@@ -19,7 +19,7 @@ public class TerritoryRequest {
 
     private List<String> beatId;
 
-    // Each state with its districts, for example {"state": "Karnataka", "districts": ["Bengaluru Urban"]}
+    // Each state with its cities, for example {"state": "Karnataka", "cities": ["Bengaluru Urban"]}
     @Valid
     private List<TerritoryStateDto> states;
 
