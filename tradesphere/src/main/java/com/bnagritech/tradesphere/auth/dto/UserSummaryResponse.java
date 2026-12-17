@@ -21,6 +21,7 @@ public class UserSummaryResponse {
     private String fullName;
     private String phoneNumber;
     private UserRole role;
+    private String email;
     private String managerId;
     // Display name of the manager (null if the manager no longer exists)
     private String managerName;

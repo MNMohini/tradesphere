@@ -725,6 +725,7 @@ public class UserServiceImpl implements UserService {
                 .fullName(u.getFullName())
                 .phoneNumber(u.getPhoneNumber())
                 .role(u.getRole())
+                .email(u.getEmail())
                 .managerId(u.getManagerUsername())
                 .managerName(managerName)
                 .status(u.getStatus())

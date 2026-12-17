@@ -31,7 +31,6 @@ public class DistributorRequest {
     private String address;
     private String state;
     private String city;
-    private String district;
     // outletCode values of the outlets this distributor serves
     private List<String> associatedOutlets;
 }

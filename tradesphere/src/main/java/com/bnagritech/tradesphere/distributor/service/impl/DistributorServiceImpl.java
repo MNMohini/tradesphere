@@ -47,7 +47,6 @@ public class DistributorServiceImpl implements DistributorService {
                 .address(clean(request.getAddress()))
                 .state(request.getState())
                 .city(request.getCity())
-                .district(request.getDistrict())
                 .associatedOutlets(validateOutlets(request.getAssociatedOutlets()))
                 .createdAt(now)
                 .updatedAt(now)
@@ -75,6 +74,17 @@ public class DistributorServiceImpl implements DistributorService {
     public DistributorResponse getDistributorById(String distributorId) {
         return toResponse(load(distributorId));
     }
+
+    @Override
+    public List<DistributorResponse> searchByCity(String city) {
+        return List.of();
+    }
+
+    @Override
+    public List<DistributorResponse> searchByState(String state) {
+        return List.of();
+    }
+
 
     @Override
     public DistributorResponse updateDistributor(String distributorId, DistributorRequest request, User actor) {
@@ -168,7 +178,6 @@ public class DistributorServiceImpl implements DistributorService {
                 .address(distributor.getAddress())
                 .state(distributor.getState())
                 .city(distributor.getCity())
-                .district(distributor.getDistrict())
                 .associatedOutlets(distributor.getAssociatedOutlets() != null
                         ? new ArrayList<>(distributor.getAssociatedOutlets())
                         : new ArrayList<>())
