@@ -251,7 +251,8 @@ class MdmServiceImplTest {
             assertEquals("Data", workbook.getSheetAt(0).getSheetName());
             assertEquals("Instructions", workbook.getSheetAt(1).getSheetName());
             Sheet data = workbook.getSheetAt(0);
-            assertEquals("externalCode", data.getRow(0).getCell(0).getStringCellValue());
+            // outletCode is the first column; externalCode is optional and comes later
+            assertEquals("outletCode", data.getRow(0).getCell(0).getStringCellValue());
             assertEquals(0, data.getLastRowNum(), "the template must contain no data rows");
         }
     }

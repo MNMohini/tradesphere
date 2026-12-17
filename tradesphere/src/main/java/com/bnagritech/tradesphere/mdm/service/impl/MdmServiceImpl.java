@@ -124,8 +124,8 @@ public class MdmServiceImpl implements MdmService {
             new String[]{"email", "Optional", "Valid email address, unique across users."},
             new String[]{"phoneNumber", "Required", "10 digit mobile number, unique across users."},
             new String[]{"role", "Required", "One of: " + allowedUserRoles() + "."},
-            new String[]{"managerUserName", "Required for non-ADMIN", "userName of an active manager who can have this role "
-                    + "as a direct report. Optional for ADMIN."});
+            new String[]{"managerUserName", "Required", "userName of an active manager who can have this role "
+                    + "as a direct report."});
 
     // ---- Product columns (names match CreateProductRequest) ----
     private static final List<String> PRODUCT_HEADERS = List.of(
@@ -421,8 +421,12 @@ public class MdmServiceImpl implements MdmService {
             String userName = text(table, row, "userName");
             try {
                 UserRole role = parseEnum(table, row, "role", UserRole.class);
+                // Admins are never created from a bulk file; they must be created in the app by an existing admin
+                if (role == UserRole.ADMIN) {
+                    throw badRequest("ADMIN users cannot be created through bulk upload");
+                }
                 String managerUserName = text(table, row, "managerUserName");
-                if (role != UserRole.ADMIN && managerUserName == null) {
+                if (managerUserName == null) {
                     throw badRequest("managerUserName is required for " + role);
                 }
                 User manager = null;

@@ -264,18 +264,21 @@ class BeatServiceImplTest {
     @Test
     void alreadyAssignedBeatRemainsAssignableToAnotherCurrentTeamMember() {
         User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        // Beats are only visible inside the manager's territories, so the manager and the beat share one
+        salesOfficer.setTerritoryIds(List.of("TERR-1"));
         User supervisor = user("supervisor", "sup", UserRole.SUPERVISOR, "sales-officer");
         User promoter = user("promoter", "promoter", UserRole.PROMOTER, "sup");
         User salesRepresentative = user("sales-rep", "sr", UserRole.SALES_REPRESENTATIVE, "so");
         stubTeam(supervisor, promoter, salesRepresentative);
         Beat beat = Beat.builder()
                 .beatId("BEAT-4")
+                .territoryId("TERR-1")
                 .assignedUserId("promoter")
                 .userName("promoter")
                 .assignedUserIds(List.of("promoter"))
                 .assignedUserNames(List.of("promoter"))
                 .build();
-        when(beatRepository.findAll()).thenReturn(List.of(beat));
+        when(beatRepository.findByTerritoryIdIn(anyCollection())).thenReturn(List.of(beat));
 
         List<?> assignableBeats = beatService.getAssignableBeats(salesOfficer);
 
