@@ -37,6 +37,9 @@ public interface UserService {
     /** The caller's direct reports. */
     List<UserSummaryResponse> getMyTeam(User actor);
 
+    /** Everyone below the caller in the hierarchy (direct reports + their reports, recursively). */
+    List<UserSummaryResponse> getMyTeamHierarchy(User actor);
+
     UserResponse updateUser(String userId, UpdateUserRequest request, User actor);
 
     /** Approve or reject a registration, deactivate, suspend or reactivate. */
