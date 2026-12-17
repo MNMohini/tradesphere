@@ -15,7 +15,6 @@ public class OutletAddress {
     private String address;
     private String area;
     private String city;
-    private String district;
     private String state;
     private String pinCode;
     private String landmark;

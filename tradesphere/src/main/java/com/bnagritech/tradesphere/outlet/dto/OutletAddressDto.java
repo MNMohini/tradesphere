@@ -24,9 +24,6 @@ public class OutletAddressDto {
     @Size(max = 100)
     private String city;
 
-    @Size(max = 100)
-    private String district;
-
     @NotBlank(message = "state is required")
     @Size(max = 100)
     private String state;

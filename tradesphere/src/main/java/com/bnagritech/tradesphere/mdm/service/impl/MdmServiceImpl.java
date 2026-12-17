@@ -377,7 +377,6 @@ public class MdmServiceImpl implements MdmService {
                 .address(text(table, row, "address"))
                 .area(text(table, row, "area"))
                 .city(text(table, row, "city"))
-                .district(text(table, row, "district"))
                 .state(text(table, row, "state"))
                 .pinCode(text(table, row, "pinCode"))
                 .landmark(text(table, row, "landmark"))

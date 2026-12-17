@@ -565,7 +565,7 @@ public class BulkUploadServiceImpl implements BulkUploadService {
     private CreateOutletRequest buildOutletRequest(ParsedRow row) {
         OutletAddressDto address = OutletAddressDto.builder()
                 .address(v(row, "address")).area(v(row, "area"))
-                .city(v(row, "city")).district(v(row, "district")).state(v(row, "state"))
+                .city(v(row, "city")).state(v(row, "state"))
                 .pinCode(v(row, "pincode")).landmark(v(row, "landmark")).build();
 
         OutletLocationDto location = OutletLocationDto.builder()
