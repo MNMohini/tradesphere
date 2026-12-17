@@ -18,6 +18,8 @@ public class WarehouseResponse {
     private String warehouseId;
     private String warehouseName;
     private String address;
+    private String city;
+    private String state;
     private List<String> associatedDistributors;
     private Instant createdAt;
     private Instant updatedAt;

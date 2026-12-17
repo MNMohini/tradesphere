@@ -29,7 +29,8 @@ public class Warehouse {
     private String warehouseName;
 
     private String address;
-
+    private String city;
+    private String state;
     // distributorId values of the distributors this warehouse supplies
     @Builder.Default
     private List<String> associatedDistributors = new ArrayList<>();

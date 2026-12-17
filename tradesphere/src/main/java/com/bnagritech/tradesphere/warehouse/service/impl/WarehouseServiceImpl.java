@@ -45,6 +45,8 @@ public class WarehouseServiceImpl implements WarehouseService {
                 .warehouseId(warehouseId)
                 .warehouseName(warehouseName)
                 .address(clean(request.getAddress()))
+                .city(request.getCity())
+                .state(request.getState())
                 .associatedDistributors(validateDistributors(request.getAssociatedDistributors()))
                 .createdAt(now)
                 .updatedAt(now)
@@ -166,6 +168,8 @@ public class WarehouseServiceImpl implements WarehouseService {
                 .warehouseId(warehouse.getWarehouseId())
                 .warehouseName(warehouse.getWarehouseName())
                 .address(warehouse.getAddress())
+                .state(warehouse.getState())
+                .city(warehouse.getCity())
                 .associatedDistributors(warehouse.getAssociatedDistributors() != null
                         ? new ArrayList<>(warehouse.getAssociatedDistributors())
                         : new ArrayList<>())
