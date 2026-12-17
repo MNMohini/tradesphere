@@ -20,6 +20,7 @@ public class UserSummaryResponse {
     private String userName;
     private String fullName;
     private String phoneNumber;
+    private String profileImageUrl;
     private UserRole role;
     private String email;
     private String managerId;
