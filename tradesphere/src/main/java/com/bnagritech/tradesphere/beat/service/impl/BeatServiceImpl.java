@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -27,6 +28,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -70,6 +72,8 @@ public class BeatServiceImpl implements BeatService {
                 .build();
 
         Beat savedBeat = beatRepository.save(beat);
+        // The territory keeps the list of its beat codes (territory.beatId), so the new beat goes in it too
+        addBeatToTerritory(savedBeat.getTerritoryId(), savedBeat.getBeatId());
         // Every outlet added to the beat now points at it (outlet.beatId)
         outletService.assignOutletsToBeat(savedBeat.getBeatId(), savedBeat.getOutletCodes());
 
@@ -359,6 +363,7 @@ public class BeatServiceImpl implements BeatService {
                 .orElseThrow(
                         ()-> new ResourceNotFoundException("Beat Id not found"));
         String previousBeatId = beat.getBeatId();
+        String previousTerritoryId = beat.getTerritoryId();
         List<String> previousOutletRefs = beat.getOutletCodes() != null
                 ? new ArrayList<>(beat.getOutletCodes())
                 : new ArrayList<>();
@@ -381,6 +386,12 @@ public class BeatServiceImpl implements BeatService {
 
         Beat updatedBeat = beatRepository.save(beat);
         syncOutletBeatLinks(previousBeatId, updatedBeat, previousOutletRefs);
+        // A renamed beat or a beat moved to another territory: move its code between the territories' lists
+        if (!Objects.equals(previousBeatId, updatedBeat.getBeatId())
+                || !Objects.equals(previousTerritoryId, updatedBeat.getTerritoryId())) {
+            removeBeatFromTerritory(previousTerritoryId, previousBeatId);
+            addBeatToTerritory(updatedBeat.getTerritoryId(), updatedBeat.getBeatId());
+        }
         return mapToResponse(updatedBeat);
     }
 
@@ -417,6 +428,7 @@ public class BeatServiceImpl implements BeatService {
                 .orElseThrow(
                         ()-> new ResourceNotFoundException("Beat Id not found"));
         beatRepository.delete(beat);
+        removeBeatFromTerritory(beat.getTerritoryId(), beat.getBeatId());
     }
 
     @Override
@@ -430,6 +442,42 @@ public class BeatServiceImpl implements BeatService {
                     "An outlet can belong to only one beat. Already in another beat: " + details
                             + ". Remove it from that beat first.");
         }
+    }
+
+    /** Adds a beat code to its territory's beatId list (the list the territory API reads). No-op if already there. */
+    private void addBeatToTerritory(String territoryId, String beatCode) {
+        if (territoryId == null || beatCode == null) {
+            return;
+        }
+        territoryRepository.findByTerritoryId(territoryId).ifPresent(territory -> {
+            List<String> beatIds = territory.getBeatId() != null
+                    ? new ArrayList<>(territory.getBeatId())
+                    : new ArrayList<>();
+            if (beatIds.contains(beatCode)) {
+                return;
+            }
+            beatIds.add(beatCode);
+            territory.setBeatId(beatIds);
+            territory.setUpdatedAt(Instant.now());
+            territoryRepository.save(territory);
+        });
+    }
+
+    /** Removes a beat code from its territory's beatId list. No-op if it is not there. */
+    private void removeBeatFromTerritory(String territoryId, String beatCode) {
+        if (territoryId == null || beatCode == null) {
+            return;
+        }
+        territoryRepository.findByTerritoryId(territoryId).ifPresent(territory -> {
+            if (territory.getBeatId() == null || !territory.getBeatId().contains(beatCode)) {
+                return;
+            }
+            List<String> beatIds = new ArrayList<>(territory.getBeatId());
+            beatIds.removeIf(beatCode::equals);
+            territory.setBeatId(beatIds);
+            territory.setUpdatedAt(Instant.now());
+            territoryRepository.save(territory);
+        });
     }
 
     private BeatsResponse mapToResponse(Beat beat) {

@@ -14,6 +14,7 @@ import com.bnagritech.tradesphere.territory.model.Territory;
 import com.bnagritech.tradesphere.territory.repository.TerritoryRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -157,6 +158,57 @@ class BeatServiceImplTest {
         verify(beatRepository, never()).save(any());
         verify(outletService, never()).releaseOutletsFromBeat(any(), any());
         verify(outletService, never()).assignOutletsToBeat(any(), any());
+    }
+
+    @Test
+    void createBeatAddsItsCodeToTheTerritoryBeatList() {
+        Territory territory = Territory.builder().territoryId("TERR-1")
+                .beatId(new ArrayList<>(List.of("BEAT-1"))).build();
+        when(territoryRepository.findByTerritoryId("TERR-1")).thenReturn(Optional.of(territory));
+        when(beatRepository.save(any(Beat.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        beatService.createBeat(BeatsRequest.builder().beatId("BEAT-9").territoryId("TERR-1").build());
+
+        ArgumentCaptor<Territory> saved = ArgumentCaptor.forClass(Territory.class);
+        verify(territoryRepository).save(saved.capture());
+        assertEquals(List.of("BEAT-1", "BEAT-9"), saved.getValue().getBeatId());
+    }
+
+    @Test
+    void deleteBeatRemovesItsCodeFromTheTerritoryBeatList() {
+        Beat beat = Beat.builder().beatId("BEAT-7").territoryId("TERR-1").build();
+        when(beatRepository.findByBeatId("BEAT-7")).thenReturn(Optional.of(beat));
+        Territory territory = Territory.builder().territoryId("TERR-1")
+                .beatId(new ArrayList<>(List.of("BEAT-7", "BEAT-8"))).build();
+        when(territoryRepository.findByTerritoryId("TERR-1")).thenReturn(Optional.of(territory));
+
+        beatService.deleteBeat("BEAT-7");
+
+        verify(beatRepository).delete(beat);
+        ArgumentCaptor<Territory> saved = ArgumentCaptor.forClass(Territory.class);
+        verify(territoryRepository).save(saved.capture());
+        assertEquals(List.of("BEAT-8"), saved.getValue().getBeatId());
+    }
+
+    @Test
+    void movingBeatToAnotherTerritoryMovesItsCodeBetweenTerritoryBeatLists() {
+        Beat beat = Beat.builder().beatId("BEAT-7").territoryId("TERR-1")
+                .outletCodes(new ArrayList<>()).build();
+        when(beatRepository.findByBeatId("BEAT-7")).thenReturn(Optional.of(beat));
+        when(beatRepository.save(beat)).thenReturn(beat);
+        Territory oldTerritory = Territory.builder().territoryId("TERR-1")
+                .beatId(new ArrayList<>(List.of("BEAT-7"))).build();
+        Territory newTerritory = Territory.builder().territoryId("TERR-2")
+                .beatId(new ArrayList<>()).build();
+        when(territoryRepository.findByTerritoryId("TERR-1")).thenReturn(Optional.of(oldTerritory));
+        when(territoryRepository.findByTerritoryId("TERR-2")).thenReturn(Optional.of(newTerritory));
+
+        beatService.updateBeat("BEAT-7", BeatsRequest.builder().beatId("BEAT-7").territoryId("TERR-2").build());
+
+        assertEquals(List.of(), oldTerritory.getBeatId());
+        assertEquals(List.of("BEAT-7"), newTerritory.getBeatId());
+        verify(territoryRepository).save(oldTerritory);
+        verify(territoryRepository).save(newTerritory);
     }
 
     @Test
