@@ -125,16 +125,6 @@ public class AuthServiceImpl implements AuthService {
             throw invalidCredentials();
         }
 
-        // The password is right, so it is now safe to say why the account cannot be used
-        if (user.getStatus() != UserStatus.ACTIVE) {
-            record(user, identifier, LoginResult.ACCOUNT_LOCKED, ipAddress, userAgent);
-            String message = user.getStatus() == UserStatus.PENDING_APPROVAL
-                    ? "Your account is waiting for approval by your manager."
-                    : "Your account is not active. Contact your manager.";
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);
-        }
-
-
         user.setFailedLoginAttempts(0);
         user.setLockedUntil(null);
         user.setLastLoginAt(now);

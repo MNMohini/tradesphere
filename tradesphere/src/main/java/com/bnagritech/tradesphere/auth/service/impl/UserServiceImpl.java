@@ -274,7 +274,6 @@ public class UserServiceImpl implements UserService {
                 .managerUsername(manager.getUsername())
                 .managerFullName(manager.getFullName())
                 .path(path)
-                .status(UserStatus.PENDING_APPROVAL)
                 .mustChangePassword(false)
                 .createdBy("self-registration")
                 .build());
@@ -402,9 +401,9 @@ public class UserServiceImpl implements UserService {
     // Read
     @Override
     public UserResponse getUserById(String userId, User actor) {
-        User target = userRepository.findById(userId).orElseThrow(() -> notFound("User not found"));
+        User target = userRepository.findById(userId).orElseThrow(this::notFound);
         if (!canView(actor, target)) {
-            throw notFound("User not found");   // hidden users look like missing users
+            throw notFound();   // hidden users look like missing users
         }
         return toResponse(target);
     }
@@ -467,9 +466,6 @@ public class UserServiceImpl implements UserService {
         User target = loadManaged(userId, actor);
         UserStatus to = r.getStatus();
 
-        if (to == UserStatus.PENDING_APPROVAL) {
-            throw badRequest("A user cannot be set back to PENDING_APPROVAL");
-        }
         if (target.getStatus() == to) {
             throw badRequest("The user is already " + to);
         }
@@ -522,6 +518,7 @@ public class UserServiceImpl implements UserService {
         }
 
         // New ancestors of the user: the new manager's ancestors, then the new manager
+        assert newManager.getPath() != null;
         List<String> newPrefix = new ArrayList<>(newManager.getPath());
         newPrefix.add(newManager.getId());
         int oldPrefixLength = target.getPath().size();
@@ -609,9 +606,9 @@ public class UserServiceImpl implements UserService {
 
     /** Hidden users look like missing users (404). Managing needs to be above the user. */
     private User loadManaged(String userId, User actor) {
-        User target = userRepository.findById(userId).orElseThrow(() -> notFound("User not found"));
+        User target = userRepository.findById(userId).orElseThrow(this::notFound);
         if (!canView(actor, target)) {
-            throw notFound("User not found");
+            throw notFound();
         }
         if (!isManagerOf(actor, target)) {
             throw forbidden("You can manage only the people below you");
@@ -620,11 +617,11 @@ public class UserServiceImpl implements UserService {
     }
 
     private User loadManagedOrSelf(String userId, User actor) {
-        User target = userRepository.findById(userId).orElseThrow(() -> notFound("User not found"));
+        User target = userRepository.findById(userId).orElseThrow(() -> notFound());
         if (actor.getId().equals(target.getId()) || isManagerOf(actor, target)) {
             return target;
         }
-        throw notFound("User not found");
+        throw notFound();
     }
 
     /** excludeId: the user being edited, so they do not clash with themselves (null when creating). */
@@ -829,8 +826,8 @@ public class UserServiceImpl implements UserService {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
-    private ResponseStatusException notFound(String message) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, message);
+    private ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
     }
 
     private ResponseStatusException forbidden(String message) {
