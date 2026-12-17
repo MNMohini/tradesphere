@@ -58,8 +58,8 @@ class TerritoryServiceImplTest {
 
         assertEquals(2, response.getStates().size());
         assertEquals("Karnataka", response.getStates().get(0).getState());
-        assertEquals(List.of("Bengaluru Urban", "Mysuru"), response.getStates().get(0).getDistricts());
-        assertEquals(List.of("Ernakulam"), response.getStates().get(1).getDistricts());
+        assertEquals(List.of("Bengaluru Urban", "Mysuru"), response.getStates().get(0).getCities());
+        assertEquals(List.of("Ernakulam"), response.getStates().get(1).getCities());
     }
 
     @Test
@@ -113,7 +113,7 @@ class TerritoryServiceImplTest {
         TerritoryResponse response = service.updateTerritory("TER-01",
                 request("TER-01", List.of(state("Karnataka", "Mysuru"))));
 
-        assertEquals("Mysuru", response.getStates().get(0).getDistricts().get(0));
+        assertEquals("Mysuru", response.getStates().get(0).getCities().get(0));
         verify(territoryRepository).existsByStatesStateIgnoreCaseAndIdNot("Karnataka", "doc-1");
     }
 
@@ -174,7 +174,7 @@ class TerritoryServiceImplTest {
         TerritoryResponse response = service.getTerritoryById("TER-01");
 
         assertEquals("Karnataka", response.getStates().get(0).getState());
-        assertEquals(List.of("Mysuru"), response.getStates().get(0).getDistricts());
+        assertEquals(List.of("Mysuru"), response.getStates().get(0).getCities());
     }
 
     // ---- helpers ----
@@ -187,7 +187,7 @@ class TerritoryServiceImplTest {
         return request;
     }
 
-    private TerritoryStateDto state(String state, String... districts) {
-        return TerritoryStateDto.builder().state(state).districts(List.of(districts)).build();
+    private TerritoryStateDto state(String state, String... cities) {
+        return TerritoryStateDto.builder().state(state).cities(List.of(cities)).build();
     }
 }
