@@ -29,6 +29,7 @@ public class DistributorRequest {
 
     @Size(max = 300, message = "address must be at most 300 characters")
     private String address;
+    private String territoryId;
     private String state;
     private String city;
     // outletCode values of the outlets this distributor serves

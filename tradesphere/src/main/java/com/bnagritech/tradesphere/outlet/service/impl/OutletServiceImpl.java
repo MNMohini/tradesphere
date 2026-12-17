@@ -170,7 +170,6 @@ public class OutletServiceImpl implements OutletService {
                 .grade(request.getGrade())
                 .address(toAddress(request.getAddress()))
                 .location(point)
-
                 .locationAccuracyMeters(request.getLocation().getAccuracyMeters())
                 .territoryId(request.getTerritoryId())
                 .beatId(request.getBeatId())

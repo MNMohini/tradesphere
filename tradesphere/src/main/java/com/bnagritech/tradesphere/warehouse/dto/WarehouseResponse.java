@@ -20,6 +20,7 @@ public class WarehouseResponse {
     private String address;
     private String city;
     private String state;
+    private String territoryId;
     private List<String> associatedDistributors;
     private Instant createdAt;
     private Instant updatedAt;

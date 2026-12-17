@@ -27,7 +27,7 @@ public class Warehouse {
     private String warehouseId;
 
     private String warehouseName;
-
+    private String territoryId;
     private String address;
     private String city;
     private String state;

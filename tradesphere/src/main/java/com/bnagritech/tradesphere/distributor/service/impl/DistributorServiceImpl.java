@@ -45,6 +45,7 @@ public class DistributorServiceImpl implements DistributorService {
                 .distributorId(distributorId)
                 .distributorName(distributorName)
                 .address(clean(request.getAddress()))
+                .territoryId(clean(request.getTerritoryId()))
                 .state(request.getState())
                 .city(request.getCity())
                 .associatedOutlets(validateOutlets(request.getAssociatedOutlets()))

@@ -19,6 +19,7 @@ public class DistributorResponse {
     private String distributorName;
     private String address;
     private String state;
+    private String territoryId;
     private String city;
     private List<String> associatedOutlets;
     private Instant createdAt;

@@ -29,6 +29,7 @@ public class WarehouseRequest {
 
     @Size(max = 300, message = "address must be at most 300 characters")
     private String address;
+    private String territoryId;
     private String city;
     private String state;
     // distributorId values of the distributors this warehouse supplies
