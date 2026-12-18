@@ -32,7 +32,7 @@ public class OutletController {
     }
 
     // GET /api/outlets?keyword=Sharma&city=Delhi&status=ACTIVE&limit=50
-    @GetMapping("/serach")
+    @GetMapping("/search")
     public ResponseEntity<List<OutletSummaryResponse>> searchOutlets(
             @Valid @ModelAttribute OutletSearchRequest request,
             @AuthenticationPrincipal User currentUser) {

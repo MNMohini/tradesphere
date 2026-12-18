@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,6 +22,7 @@ public class SchemeController {
 
     private final SchemeService schemeService;
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/create")
     public ResponseEntity<SchemeResponse> createScheme(
             @Valid @RequestBody SchemeRequest request,
@@ -36,6 +38,7 @@ public class SchemeController {
                 .body(response);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{schemeId}/update")
     public ResponseEntity<SchemeResponse> updateScheme(
             @PathVariable String schemeId,
@@ -85,6 +88,7 @@ public class SchemeController {
         );
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/del/{schemeId}")
     public ResponseEntity<Void> deleteScheme(
             @PathVariable String schemeId) {

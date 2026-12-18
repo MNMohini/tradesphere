@@ -31,6 +31,7 @@ public class ProductController {
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.status(HttpStatus.CREATED).body(productService.createProduct(request, currentUser));
     }
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/delete/{skuCode}")
     public ResponseEntity<String> deleteProductBySku(
             @PathVariable String skuCode,
@@ -54,7 +55,6 @@ public class ProductController {
     public ResponseEntity<ProductResponse> getProductBySku(
             @PathVariable String skuCode,
             @AuthenticationPrincipal User currentUser) {
-        productService.getProductBySku(skuCode, currentUser);
         return ResponseEntity.ok(productService.getProductBySku(skuCode, currentUser));
     }
 

@@ -54,8 +54,6 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
-    private static final int MAX_FAILED_ATTEMPTS = 5;
-    private static final Duration LOCK_DURATION = Duration.ofMinutes(2);
     private static final int RESET_CODE_VALID_MINUTES = 10;
     private static final int MAX_RESET_CODE_ATTEMPTS = 5;
     private static final int MAX_RESET_REQUESTS_PER_HOUR = 3;
@@ -105,29 +103,12 @@ public class AuthServiceImpl implements AuthService {
             throw invalidCredentials();
         }
 
-        Instant now = Instant.now();
-        if (!user.isAccountNonLocked()) {
-            record(user, identifier, LoginResult.ACCOUNT_LOCKED, ipAddress, userAgent);
-            long minutes = Math.max(1, Duration.between(now, user.getLockedUntil()).toMinutes() + 1);
-            throw new ResponseStatusException(HttpStatus.LOCKED,
-                    "The account is locked after too many wrong passwords. Try again in " + minutes + " minutes.");
-        }
-
         if (!passwordEncoder.matches(r.getPassword(), user.getPasswordHash())) {
-            int attempts = user.getFailedLoginAttempts() + 1;
-            if (attempts >= MAX_FAILED_ATTEMPTS) {
-                user.setLockedUntil(now.plus(LOCK_DURATION));
-                attempts = 0;
-            }
-            user.setFailedLoginAttempts(attempts);
-            userRepository.save(user);
             record(user, identifier, LoginResult.INVALID_CREDENTIALS, ipAddress, userAgent);
             throw invalidCredentials();
         }
 
-        user.setFailedLoginAttempts(0);
-        user.setLockedUntil(null);
-        user.setLastLoginAt(now);
+        user.setLastLoginAt(Instant.now());
         userRepository.save(user);
 
         record(user, identifier, LoginResult.SUCCESS, ipAddress, userAgent);
