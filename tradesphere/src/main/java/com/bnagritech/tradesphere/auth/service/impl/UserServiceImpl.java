@@ -179,14 +179,14 @@ public class UserServiceImpl implements UserService {
             // The creator must be the manager, or above the manager (an admin may create anywhere)
             boolean allowed = actor.getRole() == UserRole.ADMIN
                     || actor.getUsername().equals(manager.getUsername())
-                    || (manager.getPath() != null && manager.getPath().contains(actor.getUsername()));
+                    || (manager.getPath() != null && manager.getPath().contains(actor.getId()));
             if (!allowed) {
                 throw forbidden("You can create users only under yourself or under someone below you");
             }
             managerUsername = manager.getUsername();
             managerFullName = manager.getFullName();
             path.addAll(manager.getPath());
-            path.add(manager.getUsername());
+            path.add(manager.getId());
         }
 
         String userName = normalize(r.getUserName());
@@ -420,6 +420,11 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<UserSummaryResponse> getMyTeam(User actor) {
         return toSummaries(userRepository.findByManagerUsername(actor.getUsername()));
+    }
+
+    @Override
+    public List<UserSummaryResponse> getMyTeamHierarchy(User actor) {
+        return toSummaries(userRepository.findByPath(actor.getId()));
     }
 
     @Override
@@ -677,6 +682,8 @@ public class UserServiceImpl implements UserService {
             managerName = manager.getUsername();
         }
 
+        String mgrId = u.getPath() != null && !u.getPath().isEmpty()
+                ? u.getPath().get(u.getPath().size() - 1) : null;
         return UserResponse.builder()
                 .id(u.getId())
                 .userName(u.getUsername())
@@ -686,7 +693,7 @@ public class UserServiceImpl implements UserService {
                 .profileImageUrl(u.getProfileImageUrl())
                 .role(u.getRole())
                 .profileImageUrl(u.getProfileImageUrl())
-                .managerId(u.getManagerUsername())
+                .managerId(mgrId)
                 .managerName(managerName)
                 .managerRole(manager == null ? null : manager.getRole())
                 .territoryIds(u.getTerritoryIds())
@@ -717,6 +724,8 @@ public class UserServiceImpl implements UserService {
     }
 
     private UserSummaryResponse toSummary(User u, String managerName) {
+        String mgrId = u.getPath() != null && !u.getPath().isEmpty()
+                ? u.getPath().get(u.getPath().size() - 1) : null;
         return UserSummaryResponse.builder()
                 .id(u.getId())
                 .userName(u.getUsername())
@@ -725,7 +734,7 @@ public class UserServiceImpl implements UserService {
                 .role(u.getRole())
                 .email(u.getEmail())
                 .profileImageUrl(u.getProfileImageUrl())
-                .managerId(u.getManagerUsername())
+                .managerId(mgrId)
                 .managerName(managerName)
                 .status(u.getStatus())
                 .lastLoginAt(u.getLastLoginAt())

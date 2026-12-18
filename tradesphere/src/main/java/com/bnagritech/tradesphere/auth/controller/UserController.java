@@ -70,6 +70,12 @@ public class UserController {
         return ResponseEntity.ok(userService.getMyTeam(currentUser));
     }
 
+    // GET /api/users/team/hierarchy
+    @GetMapping("/team/hierarchy")
+    public ResponseEntity<List<UserSummaryResponse>> getMyTeamHierarchy(@AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(userService.getMyTeamHierarchy(currentUser));
+    }
+
     // GET /api/users/{userId}
     @GetMapping("/{userId}")
     public ResponseEntity<UserResponse> getUserById(
