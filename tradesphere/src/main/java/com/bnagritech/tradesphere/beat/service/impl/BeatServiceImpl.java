@@ -204,6 +204,49 @@ public class BeatServiceImpl implements BeatService {
         return mapToResponse(beatRepository.save(beat));
     }
 
+    @Override
+    public BeatsResponse unassignBeat(String beatId, String userId, User currentUser) {
+        requireBeatManager(currentUser);
+
+        Beat beat = beatRepository.findByBeatId(beatId)
+                .orElseThrow(() -> new ResourceNotFoundException("Beat Id not found"));
+
+        List<User> team = resolveTeamMembers(currentUser);
+        Set<String> territoryIds = collectTerritoryIds(currentUser, team);
+        if (beat.getTerritoryId() != null && !territoryIds.contains(beat.getTerritoryId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This beat belongs to a territory outside your scope");
+        }
+
+        User assignee = team.stream()
+                .filter(member -> userId != null && userId.equals(member.getId()))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "You can remove only members of your team from a beat"));
+
+        List<String> assignedIds = getAssignedUserIds(beat);
+        boolean assignedById = assignedIds.contains(assignee.getId());
+        // A beat assigned before user ids were stored only carries the username
+        boolean assignedByName = beat.getUserName() != null && assignee.getUsername() != null
+                && beat.getUserName().equalsIgnoreCase(assignee.getUsername());
+        if (!assignedById && !assignedByName) {
+            throw new ResourceNotFoundException("This user is not assigned to this beat");
+        }
+
+        List<String> remainingIds = assignedIds.stream()
+                .filter(id -> !id.equals(assignee.getId()))
+                .toList();
+        List<String> remainingNames = getAssignedUserNames(beat).stream()
+                .filter(name -> assignee.getUsername() == null || !name.equalsIgnoreCase(assignee.getUsername()))
+                .toList();
+
+        beat.setAssignedUserIds(new ArrayList<>(remainingIds));
+        beat.setAssignedUserNames(new ArrayList<>(remainingNames));
+        // The single-user fields follow the most recent assignee still on the beat; none left means unassigned
+        beat.setAssignedUserId(remainingIds.isEmpty() ? null : remainingIds.get(remainingIds.size() - 1));
+        beat.setUserName(remainingNames.isEmpty() ? null : remainingNames.get(remainingNames.size() - 1));
+        return mapToResponse(beatRepository.save(beat));
+    }
+
     private List<User> resolveTeamMembers(User manager) {
         Map<String, User> members = new LinkedHashMap<>();
         Set<String> visitedIds = new LinkedHashSet<>();

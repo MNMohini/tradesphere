@@ -9,6 +9,7 @@ import com.bnagritech.tradesphere.beat.model.Beat;
 import com.bnagritech.tradesphere.beat.repository.BeatRepository;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.UserStatus;
+import com.bnagritech.tradesphere.common.exception.ResourceNotFoundException;
 import com.bnagritech.tradesphere.outlet.service.OutletService;
 import com.bnagritech.tradesphere.territory.model.Territory;
 import com.bnagritech.tradesphere.territory.repository.TerritoryRepository;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -336,6 +338,144 @@ class BeatServiceImplTest {
         assertEquals(2, users.size());
         assertTrue(users.stream().anyMatch(user -> "supervisor".equals(user.getId())));
         assertTrue(users.stream().anyMatch(user -> "promoter".equals(user.getId())));
+    }
+
+    @Test
+    void managerRemovesTheOnlyAssigneeAndBeatGoesBackToTheAssignablePool() {
+        User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        salesOfficer.setTerritoryIds(List.of("TERR-1"));
+        User supervisor = user("supervisor", "sup", UserRole.SUPERVISOR, "sales-officer");
+        User promoter = user("promoter", "promoter", UserRole.PROMOTER, "supervisor");
+        stubTeam(supervisor, promoter);
+        Beat beat = Beat.builder()
+                .beatId("BEAT-10")
+                .territoryId("TERR-1")
+                .assignedUserId("promoter")
+                .userName("promoter")
+                .assignedUserIds(new ArrayList<>(List.of("promoter")))
+                .assignedUserNames(new ArrayList<>(List.of("promoter")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-10")).thenReturn(Optional.of(beat));
+        when(beatRepository.save(beat)).thenReturn(beat);
+
+        beatService.unassignBeat("BEAT-10", "promoter", salesOfficer);
+
+        assertEquals(List.of(), beat.getAssignedUserIds());
+        assertEquals(List.of(), beat.getAssignedUserNames());
+        assertNull(beat.getAssignedUserId());
+        assertNull(beat.getUserName());
+
+        when(beatRepository.findByTerritoryIdIn(anyCollection())).thenReturn(List.of(beat));
+        assertEquals(1, beatService.getAssignableBeats(salesOfficer).size());
+    }
+
+    @Test
+    void removingOneOfSeveralAssigneesKeepsTheOthersOnTheBeat() {
+        User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        User supervisor = user("supervisor", "sup", UserRole.SUPERVISOR, "sales-officer");
+        User promoter = user("promoter", "promoter", UserRole.PROMOTER, "supervisor");
+        User salesRepresentative = user("sales-rep", "sr", UserRole.SALES_REPRESENTATIVE, "sales-officer");
+        stubTeam(supervisor, promoter, salesRepresentative);
+        Beat beat = Beat.builder()
+                .beatId("BEAT-11")
+                .assignedUserId("sales-rep")
+                .userName("sr")
+                .assignedUserIds(new ArrayList<>(List.of("promoter", "sales-rep")))
+                .assignedUserNames(new ArrayList<>(List.of("promoter", "sr")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-11")).thenReturn(Optional.of(beat));
+        when(beatRepository.save(beat)).thenReturn(beat);
+
+        beatService.unassignBeat("BEAT-11", "promoter", salesOfficer);
+
+        assertEquals(List.of("sales-rep"), beat.getAssignedUserIds());
+        assertEquals(List.of("sr"), beat.getAssignedUserNames());
+        assertEquals("sales-rep", beat.getAssignedUserId());
+        assertEquals("sr", beat.getUserName());
+    }
+
+    @Test
+    void removingAssigneeFromLegacyBeatThatOnlyStoresTheUsernameClearsIt() {
+        User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        User supervisor = user("supervisor", "sup", UserRole.SUPERVISOR, "sales-officer");
+        User promoter = user("promoter", "promoter", UserRole.PROMOTER, "supervisor");
+        stubTeam(supervisor, promoter);
+        Beat beat = Beat.builder().beatId("BEAT-15").userName("promoter").build();
+        when(beatRepository.findByBeatId("BEAT-15")).thenReturn(Optional.of(beat));
+        when(beatRepository.save(beat)).thenReturn(beat);
+
+        beatService.unassignBeat("BEAT-15", "promoter", salesOfficer);
+
+        assertNull(beat.getUserName());
+        assertEquals(List.of(), beat.getAssignedUserIds());
+    }
+
+    @Test
+    void managerCannotRemoveAssigneeFromBeatOutsideTheirTerritories() {
+        User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        salesOfficer.setTerritoryIds(List.of("TERR-1"));
+        User supervisor = user("supervisor", "sup", UserRole.SUPERVISOR, "sales-officer");
+        User promoter = user("promoter", "promoter", UserRole.PROMOTER, "supervisor");
+        stubTeam(supervisor, promoter);
+        Beat beat = Beat.builder()
+                .beatId("BEAT-12")
+                .territoryId("TERR-2")
+                .assignedUserId("promoter")
+                .userName("promoter")
+                .assignedUserIds(new ArrayList<>(List.of("promoter")))
+                .assignedUserNames(new ArrayList<>(List.of("promoter")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-12")).thenReturn(Optional.of(beat));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> beatService.unassignBeat("BEAT-12", "promoter", salesOfficer));
+
+        assertEquals(403, ex.getStatusCode().value());
+        assertEquals(List.of("promoter"), beat.getAssignedUserIds());
+        verify(beatRepository, never()).save(any());
+    }
+
+    @Test
+    void managerCannotRemoveSomeoneOutsideTheirTeam() {
+        User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        User salesRepresentative = user("sales-rep", "sr", UserRole.SALES_REPRESENTATIVE, "sales-officer");
+        stubTeam(salesRepresentative);
+        Beat beat = Beat.builder()
+                .beatId("BEAT-13")
+                .assignedUserId("other-promoter")
+                .userName("other")
+                .assignedUserIds(new ArrayList<>(List.of("other-promoter")))
+                .assignedUserNames(new ArrayList<>(List.of("other")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-13")).thenReturn(Optional.of(beat));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> beatService.unassignBeat("BEAT-13", "other-promoter", salesOfficer));
+
+        assertEquals(403, ex.getStatusCode().value());
+        verify(beatRepository, never()).save(any());
+    }
+
+    @Test
+    void removingTeamMemberWhoIsNotOnTheBeatIsRefused() {
+        User salesOfficer = user("sales-officer", "so", UserRole.SALES_OFFICER, null);
+        User supervisor = user("supervisor", "sup", UserRole.SUPERVISOR, "sales-officer");
+        User promoter = user("promoter", "promoter", UserRole.PROMOTER, "supervisor");
+        User salesRepresentative = user("sales-rep", "sr", UserRole.SALES_REPRESENTATIVE, "sales-officer");
+        stubTeam(supervisor, promoter, salesRepresentative);
+        Beat beat = Beat.builder()
+                .beatId("BEAT-14")
+                .assignedUserId("sales-rep")
+                .userName("sr")
+                .assignedUserIds(new ArrayList<>(List.of("sales-rep")))
+                .assignedUserNames(new ArrayList<>(List.of("sr")))
+                .build();
+        when(beatRepository.findByBeatId("BEAT-14")).thenReturn(Optional.of(beat));
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> beatService.unassignBeat("BEAT-14", "promoter", salesOfficer));
+
+        verify(beatRepository, never()).save(any());
     }
 
     private void stubTeam(User... team) {

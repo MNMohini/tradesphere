@@ -81,6 +81,15 @@ public class BeatController {
         return ResponseEntity.ok(beatService.assignBeat(beatId, request.getUserId(), currentUser));
     }
 
+    @PreAuthorize("hasAnyRole('SALES_OFFICER', 'SUPERVISOR')")
+    @DeleteMapping("/assign/{beatId}/{userId}")
+    public ResponseEntity<BeatsResponse> unassignBeat(
+            @PathVariable String beatId,
+            @PathVariable String userId,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(beatService.unassignBeat(beatId, userId, currentUser));
+    }
+
     @DeleteMapping("/delete")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> deleteBeatById(String beatId) {

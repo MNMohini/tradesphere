@@ -20,6 +20,8 @@ public interface BeatService {
     List<BeatsResponse> getAssignableBeats(User currentUser);
     List<UserSummaryResponse> getAssignableUsers(User currentUser);
     BeatsResponse assignBeat(String beatId, String userId, User currentUser);
+    // Removes one team member from a beat; the beat becomes unassigned again when no one is left on it
+    BeatsResponse unassignBeat(String beatId, String userId, User currentUser);
     // TERRITORY
     List<BeatsResponse> getBeatsByTerritory(String territoryId);
     List<BeatsResponse> searchByCity(String city);
