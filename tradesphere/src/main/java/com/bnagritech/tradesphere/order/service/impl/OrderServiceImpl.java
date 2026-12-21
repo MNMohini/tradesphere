@@ -92,7 +92,8 @@ public class OrderServiceImpl implements OrderService {
             OrderStatus.SUBMITTED, EnumSet.of( OrderStatus.CANCELLED, OrderStatus.PLACED,
                     OrderStatus.PARTIALLY_FULFILLED,OrderStatus.DELIVERED),
             OrderStatus.CANCELLED, EnumSet.noneOf(OrderStatus.class),
-            OrderStatus.DELIVERED, EnumSet.noneOf(OrderStatus.class)
+            OrderStatus.DELIVERED, EnumSet.noneOf(OrderStatus.class),
+            OrderStatus.PARTIALLY_FULFILLED, EnumSet.of(OrderStatus.DELIVERED)
     );
 
     private final OrderRepository orderRepository;
