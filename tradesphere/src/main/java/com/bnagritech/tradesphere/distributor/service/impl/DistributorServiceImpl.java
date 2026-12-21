@@ -15,11 +15,16 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +45,9 @@ public class DistributorServiceImpl implements DistributorService {
             throw conflict("Distributor name already exists: " + distributorName);
         }
 
+        List<String> outlets = validateOutlets(request.getAssociatedOutlets());
+        requireOutletsAvailable(distributorId, outlets);
+
         Instant now = Instant.now();
         Distributor distributor = Distributor.builder()
                 .distributorId(distributorId)
@@ -48,7 +56,7 @@ public class DistributorServiceImpl implements DistributorService {
                 .territoryId(clean(request.getTerritoryId()))
                 .state(request.getState())
                 .city(request.getCity())
-                .associatedOutlets(validateOutlets(request.getAssociatedOutlets()))
+                .associatedOutlets(outlets)
                 .createdAt(now)
                 .updatedAt(now)
                 .createdBy(actor.getUsername())
@@ -107,7 +115,14 @@ public class DistributorServiceImpl implements DistributorService {
             distributor.setAddress(clean(request.getAddress()));
         }
         if (request.getAssociatedOutlets() != null) {
-            distributor.setAssociatedOutlets(validateOutlets(request.getAssociatedOutlets()));
+            List<String> outlets = validateOutlets(request.getAssociatedOutlets());
+            // Only outlets being added are checked; the ones this distributor already serves stay as they are
+            Set<String> current = new HashSet<>(distributor.getAssociatedOutlets() != null
+                    ? distributor.getAssociatedOutlets()
+                    : List.of());
+            requireOutletsAvailable(distributor.getDistributorId(),
+                    outlets.stream().filter(code -> !current.contains(code)).toList());
+            distributor.setAssociatedOutlets(outlets);
         }
         distributor.setUpdatedAt(Instant.now());
         distributor.setUpdatedBy(actor.getUsername());
@@ -118,6 +133,40 @@ public class DistributorServiceImpl implements DistributorService {
     @Override
     public void deleteDistributor(String distributorId) {
         distributorRepository.delete(load(distributorId));
+    }
+
+    @Override
+    public void requireOutletsAvailable(String distributorId, Collection<String> outletCodes) {
+        List<String> wanted = outletCodes == null ? List.of() : outletCodes.stream()
+                .filter(code -> code != null && !code.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (wanted.isEmpty()) {
+            return;
+        }
+
+        Map<String, String> taken = new LinkedHashMap<>();
+        for (Distributor other : distributorRepository.findByAssociatedOutletsIn(wanted)) {
+            if (distributorId != null && distributorId.equals(other.getDistributorId())) {
+                continue;
+            }
+            if (other.getAssociatedOutlets() == null) {
+                continue;
+            }
+            for (String code : other.getAssociatedOutlets()) {
+                if (wanted.contains(code)) {
+                    taken.putIfAbsent(code, other.getDistributorId());
+                }
+            }
+        }
+        if (!taken.isEmpty()) {
+            String details = taken.entrySet().stream()
+                    .map(entry -> entry.getKey() + " (with distributor " + entry.getValue() + ")")
+                    .collect(Collectors.joining(", "));
+            throw conflict("An outlet can belong to only one distributor. Already with another distributor: "
+                    + details + ". Remove it from that distributor first.");
+        }
     }
 
     private Distributor load(String distributorId) {

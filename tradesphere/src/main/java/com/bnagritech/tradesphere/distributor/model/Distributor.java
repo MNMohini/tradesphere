@@ -33,7 +33,8 @@ public class Distributor {
      private String city;
     private String territoryId;
 
-    // outletCode values of the outlets this distributor serves
+    // outletCode values of the outlets this distributor serves.
+    // An outlet can be in only one distributor's list (enforced by DistributorServiceImpl.requireOutletsAvailable).
     @Builder.Default
     private List<String> associatedOutlets = new ArrayList<>();
 

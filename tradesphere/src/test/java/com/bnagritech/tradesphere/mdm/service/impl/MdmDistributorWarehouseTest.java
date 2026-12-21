@@ -50,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -103,7 +104,24 @@ class MdmDistributorWarehouseTest {
         assertEquals("DISTRIBUTOR", response.getEntity());
         assertEquals(MdmRowResult.Status.VALID, response.getRows().get(0).getStatus());
         assertEquals("DST-001", response.getRows().get(0).getKey());
-        verifyNoInteractions(distributorService);
+        // The one-distributor-per-outlet rule is checked through the service, but nothing is saved
+        verify(distributorService).requireOutletsAvailable("DST-001", List.of("OUT-000001"));
+        verify(distributorService, never()).createDistributor(any(DistributorRequest.class), any(User.class));
+    }
+
+    @Test
+    void outletGivenToTwoDistributorsInOneFileIsRejectedInDryRun() throws IOException {
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(activeOutlet()));
+
+        MdmUploadResponse response = service.upload("DISTRIBUTOR",
+                xlsx(DISTRIBUTOR_HEADERS,
+                        distributorRow("DST-001", "Shree Traders", "OUT-000001"),
+                        distributorRow("DST-002", "Gupta Agencies", "OUT-000001")), true, admin);
+
+        assertEquals(MdmRowResult.Status.VALID, response.getRows().get(0).getStatus());
+        assertEquals(MdmRowResult.Status.INVALID, response.getRows().get(1).getStatus());
+        assertTrue(response.getRows().get(1).getMessage().contains("already given to distributor DST-001"));
+        verify(distributorService, never()).createDistributor(any(DistributorRequest.class), any(User.class));
     }
 
     @Test

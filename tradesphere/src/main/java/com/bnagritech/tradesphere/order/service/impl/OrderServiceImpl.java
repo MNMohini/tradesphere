@@ -89,7 +89,8 @@ public class OrderServiceImpl implements OrderService {
     // Allowed status changes. Anything not listed is rejected.
     private static final Map<OrderStatus, Set<OrderStatus>> TRANSITIONS = Map.of(
             OrderStatus.DRAFT, EnumSet.of(OrderStatus.SUBMITTED, OrderStatus.CANCELLED),
-            OrderStatus.SUBMITTED, EnumSet.of( OrderStatus.CANCELLED),
+            OrderStatus.SUBMITTED, EnumSet.of( OrderStatus.CANCELLED, OrderStatus.PLACED,
+                    OrderStatus.PARTIALLY_FULFILLED,OrderStatus.DELIVERED),
             OrderStatus.CANCELLED, EnumSet.noneOf(OrderStatus.class),
             OrderStatus.DELIVERED, EnumSet.noneOf(OrderStatus.class)
     );

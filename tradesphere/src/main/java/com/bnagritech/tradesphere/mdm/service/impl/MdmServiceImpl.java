@@ -667,6 +667,7 @@ public class MdmServiceImpl implements MdmService {
         List<MdmRowResult> results = new ArrayList<>();
         Set<String> idsInFile = new HashSet<>();
         Set<String> namesInFile = new HashSet<>();
+        Map<String, String> outletOwnersInFile = new HashMap<>();
 
         for (Row row : table.rows()) {
             int excelRow = row.getRowNum() + 1;
@@ -704,6 +705,10 @@ public class MdmServiceImpl implements MdmService {
                         throw badRequest("Distributor name already exists: " + request.getDistributorName());
                     }
                     requireOutletsExist(request.getAssociatedOutlets());
+                    // Same rule as the import: no outlet already with another distributor, and none given to two
+                    // distributors in this file (rows are not saved yet, so the database cannot catch that)
+                    distributorService.requireOutletsAvailable(id, request.getAssociatedOutlets());
+                    requireOutletsNotSharedInFile(outletOwnersInFile, id, request.getAssociatedOutlets());
                     results.add(result(excelRow, id, MdmRowResult.Status.VALID, "Ready to import"));
                 } else {
                     // Same service call as the distributor API, so the same rules apply
@@ -727,6 +732,24 @@ public class MdmServiceImpl implements MdmService {
             if (outletRepository.findByOutletCode(outletCode).isEmpty()) {
                 throw badRequest("Outlet not found: " + outletCode);
             }
+        }
+    }
+
+    /**
+     * Dry run only: an outlet given to one distributor in this file cannot also be given to another one.
+     * Checks every outlet first, then records this row's outlets as belonging to its distributor.
+     */
+    private void requireOutletsNotSharedInFile(Map<String, String> ownersInFile, String distributorId,
+                                               List<String> outletCodes) {
+        for (String outletCode : outletCodes) {
+            String owner = ownersInFile.get(outletCode);
+            if (owner != null && !owner.equals(distributorId)) {
+                throw badRequest("Outlet " + outletCode + " is already given to distributor " + owner
+                        + " in this file. An outlet can belong to only one distributor.");
+            }
+        }
+        for (String outletCode : outletCodes) {
+            ownersInFile.put(outletCode, distributorId);
         }
     }
 

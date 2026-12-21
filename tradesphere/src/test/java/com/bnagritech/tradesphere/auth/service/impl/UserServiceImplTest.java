@@ -89,9 +89,13 @@ class UserServiceImplTest {
                 .fullName("Akhand Upadhyay")
                 .role(UserRole.AREA_MANAGER)
                 .build();
-        User managedById = User.builder().id("rep-1").userName("rep-one").managerUsername("manager-id").build();
-        User managedByUserName = User.builder().id("rep-2").userName("rep-two").managerUsername("akhand").build();
-        User managerGone = User.builder().id("rep-3").userName("rep-three").managerUsername("deleted-id").build();
+        // path holds the ancestor ids; the last one is the direct manager's id (set the same way on create/assign)
+        User managedById = User.builder().id("rep-1").userName("rep-one").managerUsername("manager-id")
+                .path(List.of("manager-id")).build();
+        User managedByUserName = User.builder().id("rep-2").userName("rep-two").managerUsername("akhand")
+                .path(List.of("manager-id")).build();
+        User managerGone = User.builder().id("rep-3").userName("rep-three").managerUsername("deleted-id")
+                .path(List.of("deleted-id")).build();
         User actor = User.builder().id("actor-id").userName("actor").role(UserRole.AREA_MANAGER).build();
         when(userRepository.findByManagerUsername("actor")).thenReturn(List.of(managedById, managedByUserName, managerGone));
         when(userRepository.findAllById(any())).thenReturn(List.of(manager));

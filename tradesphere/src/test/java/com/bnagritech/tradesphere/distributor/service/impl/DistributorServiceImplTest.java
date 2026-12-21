@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -159,5 +160,55 @@ class DistributorServiceImplTest {
                 () -> service.getDistributorById("nope"));
 
         assertEquals(HttpStatus.NOT_FOUND, e.getStatusCode());
+    }
+
+    @Test
+    void createRejectsAnOutletAlreadyServedByAnotherDistributor() {
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(Outlet.builder().build()));
+        when(distributorRepository.findByAssociatedOutletsIn(List.of("OUT-000001"))).thenReturn(List.of(
+                Distributor.builder().id("doc-2").distributorId("DST-002")
+                        .associatedOutlets(List.of("OUT-000001")).build()));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () ->
+                service.createDistributor(DistributorRequest.builder().distributorId("DST-001")
+                        .distributorName("Shree").associatedOutlets(List.of("OUT-000001")).build(), admin));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        assertTrue(e.getReason().contains("OUT-000001 (with distributor DST-002)"));
+        verify(distributorRepository, never()).save(any());
+    }
+
+    @Test
+    void updateKeepingItsOwnOutletsDoesNotRunTheOwnershipCheck() {
+        Distributor existing = Distributor.builder().id("doc-1").distributorId("DST-001")
+                .distributorName("Shree").associatedOutlets(List.of("OUT-000001")).build();
+        when(distributorRepository.findByDistributorId("DST-001")).thenReturn(Optional.of(existing));
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(Outlet.builder().build()));
+        when(distributorRepository.save(any(Distributor.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        DistributorResponse response = service.updateDistributor("DST-001", DistributorRequest.builder()
+                .distributorName("Shree Traders").associatedOutlets(List.of("OUT-000001")).build(), admin);
+
+        assertEquals(List.of("OUT-000001"), response.getAssociatedOutlets());
+        verify(distributorRepository, never()).findByAssociatedOutletsIn(any());
+    }
+
+    @Test
+    void updateRejectsAddingAnOutletServedByAnotherDistributor() {
+        Distributor existing = Distributor.builder().id("doc-1").distributorId("DST-001")
+                .distributorName("Shree").associatedOutlets(List.of("OUT-000001")).build();
+        when(distributorRepository.findByDistributorId("DST-001")).thenReturn(Optional.of(existing));
+        when(outletRepository.findByOutletCode("OUT-000001")).thenReturn(Optional.of(Outlet.builder().build()));
+        when(outletRepository.findByOutletCode("OUT-000005")).thenReturn(Optional.of(Outlet.builder().build()));
+        when(distributorRepository.findByAssociatedOutletsIn(List.of("OUT-000005"))).thenReturn(List.of(
+                Distributor.builder().id("doc-2").distributorId("DST-002")
+                        .associatedOutlets(List.of("OUT-000005")).build()));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () ->
+                service.updateDistributor("DST-001", DistributorRequest.builder().distributorName("Shree")
+                        .associatedOutlets(List.of("OUT-000001", "OUT-000005")).build(), admin));
+
+        assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
+        verify(distributorRepository, never()).save(any());
     }
 }

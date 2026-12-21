@@ -653,6 +653,24 @@ public class BulkUploadServiceImpl implements BulkUploadService {
     // Distributors
     // =====================================================================
 
+    /**
+     * Dry run only: an outlet given to one distributor in this file cannot also be given to another one.
+     * Checks every outlet first, then records this row's outlets as belonging to its distributor.
+     */
+    private void requireOutletsNotSharedInFile(Map<String, String> ownersInFile, String distributorId,
+                                               List<String> outletCodes) {
+        for (String oc : outletCodes) {
+            String owner = ownersInFile.get(oc);
+            if (owner != null && !owner.equals(distributorId)) {
+                throw badRequest("Outlet " + oc + " is already given to distributor " + owner
+                        + " in this file. An outlet can belong to only one distributor.");
+            }
+        }
+        for (String oc : outletCodes) {
+            ownersInFile.put(oc, distributorId);
+        }
+    }
+
     private void processDistributorRows(BulkUploadJob job, List<ParsedRow> rows, User actor) {
         boolean dryRun = job.isDryRun();
         Set<String> existingIds = new HashSet<>(mongoTemplate.findDistinct("distributorId", Distributor.class, String.class));
@@ -663,6 +681,7 @@ public class BulkUploadServiceImpl implements BulkUploadService {
 
         Set<String> idsInFile = new HashSet<>();
         Set<String> namesInFile = new HashSet<>();
+        Map<String, String> outletOwnersInFile = new HashMap<>();
         BatchProgress bp = new BatchProgress(job);
 
         for (ParsedRow row : rows) {
@@ -693,6 +712,10 @@ public class BulkUploadServiceImpl implements BulkUploadService {
                 }
 
                 if (dryRun) {
+                    // Same rule as the import: no outlet already with another distributor, and none given to two
+                    // distributors in this file (rows are not saved yet, so the database cannot catch that)
+                    distributorService.requireOutletsAvailable(id, request.getAssociatedOutlets());
+                    requireOutletsNotSharedInFile(outletOwnersInFile, id, request.getAssociatedOutlets());
                     bp.pass();
                 } else {
                     distributorService.createDistributor(request, actor);
