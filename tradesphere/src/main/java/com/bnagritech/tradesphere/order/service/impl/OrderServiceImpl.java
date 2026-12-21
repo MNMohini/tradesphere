@@ -89,9 +89,7 @@ public class OrderServiceImpl implements OrderService {
     // Allowed status changes. Anything not listed is rejected.
     private static final Map<OrderStatus, Set<OrderStatus>> TRANSITIONS = Map.of(
             OrderStatus.DRAFT, EnumSet.of(OrderStatus.SUBMITTED, OrderStatus.CANCELLED),
-            OrderStatus.SUBMITTED, EnumSet.of(OrderStatus.APPROVED, OrderStatus.CANCELLED),
-            OrderStatus.PENDING_APPROVAL, EnumSet.of(OrderStatus.APPROVED, OrderStatus.CANCELLED),
-            OrderStatus.APPROVED, EnumSet.of(OrderStatus.DELIVERED, OrderStatus.CANCELLED),
+            OrderStatus.SUBMITTED, EnumSet.of( OrderStatus.CANCELLED),
             OrderStatus.CANCELLED, EnumSet.noneOf(OrderStatus.class),
             OrderStatus.DELIVERED, EnumSet.noneOf(OrderStatus.class)
     );
@@ -189,14 +187,7 @@ public class OrderServiceImpl implements OrderService {
         boolean creator = isCreator(order, currentUser);
         boolean approver = isApprover(order, currentUser);
 
-        switch (to) {
-            case SUBMITTED -> require(creator, "Only the person who created the order can submit it");
-            case APPROVED,DELIVERED ->
-                    require(approver, "Only a manager above the order creator can set status " + to);
-            case CANCELLED -> require((creator && from != OrderStatus.APPROVED) || approver,
-                    "You are not allowed to cancel this order");
-            default -> throw badRequest("Status " + to + " cannot be set directly");
-        }
+
 
         String reason = firstNonBlank(request.getCancellationReason(), request.getRemarks());
         if (to == OrderStatus.CANCELLED && reason == null) {
@@ -263,9 +254,6 @@ public class OrderServiceImpl implements OrderService {
         require(isCreator(order, currentUser) || isApprover(order, currentUser),
                 "You are not allowed to update delivery on this order");
 
-        if (order.getStatus() != OrderStatus.APPROVED && order.getStatus() != OrderStatus.DELIVERED) {
-            throw badRequest("Delivery can be updated only for APPROVED or DELIVERED orders");
-        }
 
         DeliveryInfo delivery = order.getDelivery() != null ? order.getDelivery() : new DeliveryInfo();
         Instant now = Instant.now();
