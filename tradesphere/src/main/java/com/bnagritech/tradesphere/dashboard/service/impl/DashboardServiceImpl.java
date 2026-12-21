@@ -204,11 +204,15 @@ public class DashboardServiceImpl implements DashboardService {
         }
         pipeline.add(new Document("$match", matchDoc));
 
-        // Lookup outlet to get state
+        // Lookup outlet to get state (pipeline-based to handle String→ObjectId conversion)
         pipeline.add(new Document("$lookup", new Document()
                 .append("from", "outlets")
-                .append("localField", "outletCode")
-                .append("foreignField", "outletCode")
+                .append("let", new Document("oc", "$outletCode"))
+                .append("pipeline", List.of(
+                        new Document("$match", new Document("$expr",
+                                new Document("$eq", List.of(
+                                        new Document("$toString", "$_id"),
+                                        "$$oc"))))))
                 .append("as", "_outlet")));
         pipeline.add(new Document("$unwind", new Document("path", "$_outlet").append("preserveNullAndEmptyArrays", true)));
 
