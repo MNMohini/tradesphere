@@ -164,6 +164,7 @@ public class OrderServiceImpl implements OrderService {
                 throw badRequest("Amount already paid is more than the new order total");
             }
             order.getPayment().setPaymentStatus(derivePaymentStatus(paid, basket.grandTotal()));
+            syncFinalPaymentDate(order.getPayment());
         }
 
         order.setUpdatedBy(currentUser.getUsername());
@@ -1058,7 +1059,7 @@ public class OrderServiceImpl implements OrderService {
                 .grandTotal(order.getGrandTotal())
                 .pendingAmount(order.getPendingAmount())
                 .status(order.getStatus())
-                .paymentStatus(order.getPayment() != null ? order.getPayment().getPaymentStatus() : null)
+                .paymentStatus(effectivePayment(order).getPaymentStatus())
                 .deliveryStatus(order.getDelivery() != null ? order.getDelivery().getDeliveryStatus() : null)
                 .build();
     }
@@ -1113,7 +1114,7 @@ public class OrderServiceImpl implements OrderService {
                 .cancellationReason(order.getCancellationReason())
                 .cancelledAt(order.getCancelledAt())
                 .remarks(order.getRemarks())
-                .payment(order.getPayment())
+                .payment(effectivePayment(order))
                 .delivery(order.getDelivery())
                 .statusHistory(order.getStatusHistory())
                 .createdAt(order.getCreatedAt())
@@ -1136,7 +1137,7 @@ public class OrderServiceImpl implements OrderService {
                 .grandTotal(order.getGrandTotal())
                 .pendingAmount(order.getPendingAmount())
                 .status(order.getStatus())
-                .paymentStatus(order.getPayment() != null ? order.getPayment().getPaymentStatus() : null)
+                .paymentStatus(effectivePayment(order).getPaymentStatus())
                 .deliveryStatus(order.getDelivery() != null ? order.getDelivery().getDeliveryStatus() : null)
                 .build();
     }
@@ -1166,6 +1167,35 @@ public class OrderServiceImpl implements OrderService {
             return PaymentStatus.PENDING;
         }
         return paid.compareTo(total) >= 0 ? PaymentStatus.PAID : PaymentStatus.PARTIAL;
+    }
+
+    /** finalPaymentDate is kept only while the order is fully paid. */
+    private void syncFinalPaymentDate(PaymentInfo payment) {
+        if (payment.getPaymentStatus() != PaymentStatus.PAID) {
+            payment.setFinalPaymentDate(null);
+        } else if (payment.getFinalPaymentDate() == null) {
+            payment.setFinalPaymentDate(Instant.now());
+        }
+    }
+
+    /**
+     * The payment record shown to users. An order saved without a payment record, or with one that has no status,
+     * is shown from its amounts, so nothing paid reads as PENDING instead of an empty status.
+     */
+    private PaymentInfo effectivePayment(Order order) {
+        PaymentInfo stored = order.getPayment();
+        if (stored != null && stored.getPaymentStatus() != null) {
+            return stored;
+        }
+        BigDecimal paid = stored != null && stored.getPaidAmount() != null ? stored.getPaidAmount() : BigDecimal.ZERO;
+        BigDecimal total = order.getGrandTotal() != null ? order.getGrandTotal() : BigDecimal.ZERO;
+        return PaymentInfo.builder()
+                .paymentStatus(derivePaymentStatus(paid, total))
+                .paymentMode(stored != null ? stored.getPaymentMode() : null)
+                .paidAmount(paid)
+                .transactionReference(stored != null ? stored.getTransactionReference() : null)
+                .finalPaymentDate(stored != null ? stored.getFinalPaymentDate() : null)
+                .build();
     }
 
     private BigDecimal money(BigDecimal value) {
