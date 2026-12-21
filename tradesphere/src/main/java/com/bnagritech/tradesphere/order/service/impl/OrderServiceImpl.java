@@ -1060,6 +1060,7 @@ public class OrderServiceImpl implements OrderService {
                 .grandTotal(order.getGrandTotal())
                 .pendingAmount(order.getPendingAmount())
                 .status(order.getStatus())
+                .statusHistory(order.getStatusHistory())
                 .paymentStatus(effectivePayment(order).getPaymentStatus())
                 .deliveryStatus(order.getDelivery() != null ? order.getDelivery().getDeliveryStatus() : null)
                 .build();
@@ -1133,6 +1134,7 @@ public class OrderServiceImpl implements OrderService {
                 .distributorName(order.getDistributorName())
                 .createdBy(order.getCreatedBy())
                 .createdByName(order.getCreatedByName())
+                .statusHistory(order.getStatusHistory())
                 .orderDate(order.getOrderDate())
                 .itemCount(order.getItems() == null ? 0 : order.getItems().size())
                 .grandTotal(order.getGrandTotal())

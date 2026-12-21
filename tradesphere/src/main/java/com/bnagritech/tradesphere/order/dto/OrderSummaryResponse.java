@@ -3,6 +3,7 @@ package com.bnagritech.tradesphere.order.dto;
 import com.bnagritech.tradesphere.common.enums.DeliveryStatus;
 import com.bnagritech.tradesphere.common.enums.OrderStatus;
 import com.bnagritech.tradesphere.common.enums.PaymentStatus;
+import com.bnagritech.tradesphere.order.model.OrderStatusHistory;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -10,6 +11,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 /** Lightweight row for order lists (no items, no history). */
 @Data
@@ -34,6 +36,7 @@ public class OrderSummaryResponse {
     private BigDecimal grandTotal;
     private BigDecimal pendingAmount;
     private OrderStatus status;
+    private List<OrderStatusHistory> statusHistory;
     private PaymentStatus paymentStatus;
     private DeliveryStatus deliveryStatus;
 }
