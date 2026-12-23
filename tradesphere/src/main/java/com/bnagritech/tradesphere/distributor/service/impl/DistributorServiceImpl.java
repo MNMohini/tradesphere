@@ -226,6 +226,7 @@ public class DistributorServiceImpl implements DistributorService {
                 .distributorId(distributor.getDistributorId())
                 .distributorName(distributor.getDistributorName())
                 .address(distributor.getAddress())
+                .territoryId(distributor.getTerritoryId())
                 .state(distributor.getState())
                 .city(distributor.getCity())
                 .associatedOutlets(distributor.getAssociatedOutlets() != null

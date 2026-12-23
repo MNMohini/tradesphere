@@ -23,6 +23,8 @@ public class OutletSummaryResponse {
     private OutletType type;
     private OutletGrade grade;
     private String city;
+    private String state;
+    private String territoryId;
     private String pinCode;
     private String beatId;
     private OutletStatus status;

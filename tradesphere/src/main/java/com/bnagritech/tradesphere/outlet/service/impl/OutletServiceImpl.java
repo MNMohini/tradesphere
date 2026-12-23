@@ -806,6 +806,8 @@ public class OutletServiceImpl implements OutletService {
                 .type(o.getType())
                 .grade(o.getGrade())
                 .city(o.getAddress() != null ? o.getAddress().getCity() : null)
+                .state(o.getAddress() != null ? o.getAddress().getState() : null)
+                .territoryId(o.getTerritoryId())
                 .pinCode(o.getAddress() != null ? o.getAddress().getPinCode() : null)
                 .beatId(o.getBeatId())
                 .status(o.getStatus())
