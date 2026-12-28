@@ -149,19 +149,12 @@ public class ActivityServiceImpl implements ActivityService {
             throw badRequest("At least one photo is required");
         }
 
-        // Was the person at the place? (outlets: the outlet location; other venues: no saved spot, so not checked)
-        Range range = checkRange(venue.location(), r.getLatitude(), r.getLongitude());
-        GeoJsonPoint where = new GeoJsonPoint(r.getLongitude(), r.getLatitude());
 
         Activity activity = newActivity(actor, r.getType(), venue, clientActivityId, false, ActivityStatus.SUBMITTED,
                 performedAt.atZone(IST).toLocalDate().toString());
-        activity.setVenueLocation(venue.location() != null ? venue.location() : where);
         activity.setStartedAt(performedAt);
         activity.setPerformedAt(performedAt);
-        activity.setLocation(where);
         activity.setAccuracyMeters(r.getAccuracyMeters());
-        activity.setDistanceFromOutletMeters(range.distance());
-        activity.setWithinRange(range.within());
         activity.setDisplayType(r.getDisplayType());
         activity.setPromotionName(promotionName);
         activity.setDescription(blankToNull(r.getDescription()));

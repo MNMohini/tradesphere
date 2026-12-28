@@ -61,17 +61,6 @@ public class CreateActivityRequest {
     // When it was done, on the phone's clock. If missing, the server time is used.
     private Instant performedAt;
 
-    // Where the person was, to prove they were at the outlet
-    @NotNull(message = "latitude is required")
-    @DecimalMin("-90.0")
-    @DecimalMax("90.0")
-    private Double latitude;
-
-    @NotNull(message = "longitude is required")
-    @DecimalMin("-180.0")
-    @DecimalMax("180.0")
-    private Double longitude;
-
     @DecimalMin("0.0")
     private Double accuracyMeters;
 
