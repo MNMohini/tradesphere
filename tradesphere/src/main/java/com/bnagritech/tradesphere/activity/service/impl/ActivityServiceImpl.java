@@ -16,6 +16,7 @@ import com.bnagritech.tradesphere.activity.dto.ReviewActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
 import com.bnagritech.tradesphere.activity.model.Activity;
 import com.bnagritech.tradesphere.activity.model.ActivityLead;
 import com.bnagritech.tradesphere.activity.model.ActivityProduct;
@@ -94,6 +95,10 @@ public class ActivityServiceImpl implements ActivityService {
 
     // Outcomes that need products (and give an amount)
     private static final Set<OrderOutcome> WITH_ITEMS = EnumSet.of(OrderOutcome.SOLD, OrderOutcome.ORDER_PLACED);
+
+    // Outcome changes allowed after a customer was recorded: from -> the outcomes it may move to
+    private static final Map<OrderOutcome, Set<OrderOutcome>> LEAD_OUTCOME_CHANGES =
+            Map.of(OrderOutcome.ORDER_PLACED, EnumSet.of(OrderOutcome.DELIVERED));
 
     private final ActivityRepository activityRepository;
     private final ActivityLeadRepository leadRepository;
@@ -368,6 +373,28 @@ public class ActivityServiceImpl implements ActivityService {
         return leadRepository.findByActivityIdOrderByRecordedAtAsc(activity.getId()).stream()
                 .map(l -> toLeadResponse(l, actor))
                 .toList();
+    }
+
+    @Override
+    public LeadResponse updateLeadOutcome(String activityId, String leadId, UpdateLeadOutcomeRequest r, User actor) {
+        requireRecorder(actor);
+
+        Activity activity = findActivity(activityId).orElse(null);
+        ActivityLead lead = findLead(leadId).orElse(null);
+        // Only the person who recorded the customer may change it; anyone else gets a 404
+        if (activity == null || lead == null || !activity.getId().equals(lead.getActivityId())
+                || actor.getUsername() == null || !actor.getUsername().equals(lead.getUserName())) {
+            throw notFound("Customer not found in this activity");
+        }
+
+        Set<OrderOutcome> allowed = LEAD_OUTCOME_CHANGES.getOrDefault(lead.getOutcome(), Set.of());
+        if (!allowed.contains(r.getOutcome())) {
+            throw badRequest("The outcome of " + lead.getCustomerName() + " cannot be changed from "
+                    + lead.getOutcome() + " to " + r.getOutcome());
+        }
+
+        lead.setOutcome(r.getOutcome());
+        return toLeadResponse(leadRepository.save(lead), actor);
     }
 
     private ActivityLead buildLead(LeadRequest r, String mobile, Activity activity, User actor, Instant now) {
@@ -945,6 +972,12 @@ public class ActivityServiceImpl implements ActivityService {
     private Optional<Activity> findActivity(String key) {
         String k = key == null ? "" : key.trim();
         return activityRepository.findById(k).or(() -> activityRepository.findByActivityNumber(k));
+    }
+
+    /** By Mongo id or by lead number (LD-2627-000123). */
+    private Optional<ActivityLead> findLead(String key) {
+        String k = key == null ? "" : key.trim();
+        return leadRepository.findById(k).or(() -> leadRepository.findByLeadNumber(k));
     }
 
     /** Hidden activities look like missing activities (404), so their existence is not revealed. */

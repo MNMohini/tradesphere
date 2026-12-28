@@ -13,6 +13,7 @@ import com.bnagritech.tradesphere.activity.dto.ReviewActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
 import com.bnagritech.tradesphere.auth.model.User;
 
 import java.util.List;
@@ -53,6 +54,12 @@ public interface ActivityService {
 
     /** The customers, orders and sales of one activity. */
     List<LeadResponse> getLeads(String activityNumber, User currentUser);
+
+    /**
+     * The promoter or sales rep who recorded the customer changes its order outcome once the order is known,
+     * e.g. ORDER_PLACED -> DELIVERED. The lead is found by its Mongo id or its number (LD-2627-000123).
+     */
+    LeadResponse updateLeadOutcome(String activityNumber, String leadId, UpdateLeadOutcomeRequest request, User currentUser);
 
     /**
      * The owner changes an activity that is SUBMITTED or REJECTED, within 48 hours of recording it (or of being sent back).

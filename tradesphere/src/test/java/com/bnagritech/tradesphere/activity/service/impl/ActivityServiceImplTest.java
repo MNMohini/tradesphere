@@ -4,6 +4,8 @@ import com.bnagritech.tradesphere.activity.dto.ActivityProductRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivityResponse;
 import com.bnagritech.tradesphere.activity.dto.ActivitySearchRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivitySummaryResponse;
+import com.bnagritech.tradesphere.activity.dto.LeadResponse;
+import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
 import com.bnagritech.tradesphere.activity.dto.CompleteActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.CreateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.PlanActivityRequest;
@@ -21,6 +23,7 @@ import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.auth.repository.UserRepository;
 import com.bnagritech.tradesphere.common.enums.ActivityStatus;
 import com.bnagritech.tradesphere.common.enums.ActivityType;
+import com.bnagritech.tradesphere.common.enums.OrderOutcome;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.VenueType;
@@ -519,7 +522,69 @@ class ActivityServiceImplTest {
         assertTrue(service.listPlanApprovals(areaManager).isEmpty());
     }
 
+    // ---- Customer's order outcome once the order is received ----
+
+    @Test
+    void recorderMarksAPlacedOrderAsDelivered() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(activity("a1", ActivityStatus.SUBMITTED, "ravi", List.of("m1"))));
+        when(leadRepository.findById("l1")).thenReturn(Optional.of(lead("l1", "ravi", OrderOutcome.ORDER_PLACED)));
+        when(leadRepository.save(any(ActivityLead.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        LeadResponse delivered = service.updateLeadOutcome("a1", "l1",
+                UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), promoter);
+
+        assertEquals(OrderOutcome.DELIVERED, delivered.getOutcome());
+    }
+
+    @Test
+    void anotherPromoterCannotChangeSomeoneElsesCustomer() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(activity("a1", ActivityStatus.SUBMITTED, "ravi", List.of("m1"))));
+        when(leadRepository.findById("l1")).thenReturn(Optional.of(lead("l1", "ravi", OrderOutcome.ORDER_PLACED)));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateLeadOutcome("a1", "l1",
+                        UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), otherPromoter));
+        assertEquals(404, e.getStatusCode().value());
+        verify(leadRepository, never()).save(any(ActivityLead.class));
+    }
+
+    @Test
+    void managerCannotChangeACustomerOutcome() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateLeadOutcome("a1", "l1",
+                        UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), areaManager));
+        assertEquals(403, e.getStatusCode().value());
+    }
+
+    @Test
+    void onlyAnOrderPlacedCustomerCanBeMarkedDelivered() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(activity("a1", ActivityStatus.SUBMITTED, "ravi", List.of("m1"))));
+        when(leadRepository.findById("l1")).thenReturn(Optional.of(lead("l1", "ravi", OrderOutcome.SOLD)));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateLeadOutcome("a1", "l1",
+                        UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), promoter));
+        assertEquals(400, e.getStatusCode().value());
+        verify(leadRepository, never()).save(any(ActivityLead.class));
+    }
+
     // ---- helpers ----
+
+    private static ActivityLead lead(String id, String recorderLogin, OrderOutcome outcome) {
+        return ActivityLead.builder()
+                .id(id)
+                .leadNumber("LD-2627-000001")
+                .activityId("a1")
+                .customerName("Sharma Ji")
+                .mobileNumber("9876543210")
+                .consentGiven(true)
+                .outcome(outcome)
+                .userName(recorderLogin)
+                .build();
+    }
 
     private static User user(String id, String username, UserRole role) {
         User user = mock(User.class);

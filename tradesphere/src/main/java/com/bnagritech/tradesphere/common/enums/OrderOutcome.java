@@ -6,5 +6,6 @@ public enum OrderOutcome {
     ORDER_PLACED,     // order taken, to be supplied later (items required)
     INTERESTED,       // interested, no order yet
     FOLLOW_UP,        // contact again (followUpDate recommended)
-    NOT_INTERESTED
+    NOT_INTERESTED,
+    DELIVERED,        // an ORDER_PLACED order was supplied to the customer (the recorder marks it later)
 }
