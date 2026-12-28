@@ -760,6 +760,59 @@ class ActivityServiceImplTest {
         assertEquals(OrderOutcome.ORDER_PLACED, inProgress.getProducts().get(1).getOutcome());
     }
 
+    // ---- Totals follow the outcome ----
+
+    @Test
+    void deliveringAProductMovesItsAmountFromOrdersToSales() {
+        Activity inProgress = activityWithAnOrder();   // SKU1: 3 x 100.00 = 300.00 on order
+        assertEquals(new BigDecimal("300.00"), inProgress.getOrderAmount());
+        assertEquals(1, inProgress.getOrderCount());
+        assertEquals(0, inProgress.getSoldCount());
+
+        ActivityResponse delivered = service.updateProductOutcome("a1",
+                productOutcome(inProgress.getProducts().get(0).getLeadNumber(), "SKU1", OrderOutcome.DELIVERED), promoter);
+
+        assertEquals(new BigDecimal("300.00"), inProgress.getSalesAmount());
+        assertEquals(1, inProgress.getSoldCount());
+        assertEquals(0, inProgress.getOrderCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(inProgress.getOrderAmount()));
+        // the response carries the same totals
+        assertEquals(new BigDecimal("300.00"), delivered.getSalesAmount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(delivered.getOrderAmount()));
+    }
+
+    @Test
+    void deliveringOneProductOfACustomerSplitsTheTotalsBetweenSalesAndOrders() {
+        Activity inProgress = activityWithTwoOrderedProducts();   // SKU1 100.00 + SKU2 100.00 on order
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        service.updateProductOutcome("a1", productOutcome(leadNumber, "SKU1", OrderOutcome.DELIVERED), promoter);
+
+        assertEquals(new BigDecimal("100.00"), inProgress.getSalesAmount());
+        assertEquals(new BigDecimal("100.00"), inProgress.getOrderAmount());
+        assertEquals(1, inProgress.getSoldCount());
+        assertEquals(1, inProgress.getOrderCount());
+    }
+
+    @Test
+    void deliveringAnOrderTakenBeforeSalesMovedToTheProductsUpdatesTheSales() {
+        Activity submitted = activity("a1", ActivityStatus.SUBMITTED, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(submitted));
+        ActivityLead order = lead("l1", "ravi", OrderOutcome.ORDER_PLACED);
+        order.setTotalAmount(new BigDecimal("500.00"));
+        when(leadRepository.findById("l1")).thenReturn(Optional.of(order));
+        when(leadRepository.findByActivityIdOrderByRecordedAtAsc("a1")).thenReturn(List.of(order));
+        when(leadRepository.save(any(ActivityLead.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.updateLeadOutcome("a1", "l1",
+                UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), promoter);
+
+        assertEquals(new BigDecimal("500.00"), submitted.getSalesAmount());
+        assertEquals(1, submitted.getSoldCount());
+        assertEquals(0, submitted.getOrderCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(submitted.getOrderAmount()));
+    }
+
     /** An IN_PROGRESS activity in which ravi took one customer's order of SKU1 and SKU2 (both ORDER_PLACED). */
     private Activity activityWithTwoOrderedProducts() {
         Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));

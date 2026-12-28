@@ -378,16 +378,8 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setProducts(products);
 
         // Keep the totals on the activity up to date
-        for (ActivityLead customer : customers) {
-            activity.setLeadCount(activity.getLeadCount() + 1);
-            if (customer.getOutcome() == OrderOutcome.SOLD) {
-                activity.setSoldCount(activity.getSoldCount() + 1);
-                activity.setSalesAmount(add(activity.getSalesAmount(), customer.getTotalAmount()));
-            } else if (customer.getOutcome() == OrderOutcome.ORDER_PLACED) {
-                activity.setOrderCount(activity.getOrderCount() + 1);
-                activity.setOrderAmount(add(activity.getOrderAmount(), customer.getTotalAmount()));
-            }
-        }
+        activity.setLeadCount(activity.getLeadCount() + customers.size());
+        refreshSalesTotals(activity);
         activity.setUpdatedBy(actor.getId());
         activityRepository.save(activity);
 
@@ -420,7 +412,12 @@ public class ActivityServiceImpl implements ActivityService {
             }
             requireOutcomeChange(lead.getCustomerName(), lead.getOutcome(), r.getOutcome());
             lead.setOutcome(r.getOutcome());
-            return toLeadResponse(leadRepository.save(lead), actor);
+            ActivityLead saved = leadRepository.save(lead);
+            // The totals follow the new outcome: a delivered order becomes a sale
+            refreshSalesTotals(activity);
+            activity.setUpdatedBy(actor.getId());
+            activityRepository.save(activity);
+            return toLeadResponse(saved, actor);
         }
 
         // A sale or order: its lines in the activity's products, tied to the customer's number
@@ -437,6 +434,7 @@ public class ActivityServiceImpl implements ActivityService {
         }
         requireOutcomeChange(first.getCustomerName(), first.getOutcome(), r.getOutcome());
         lines.forEach(line -> line.setOutcome(r.getOutcome()));
+        refreshSalesTotals(activity);
         activity.setUpdatedBy(actor.getId());
         activityRepository.save(activity);
         return toLeadResponse(saleCustomer(activity, lines), actor);
@@ -460,6 +458,7 @@ public class ActivityServiceImpl implements ActivityService {
         }
         requireOutcomeChange(line.getCustomerName(), line.getOutcome(), r.getOutcome());
         line.setOutcome(r.getOutcome());
+        refreshSalesTotals(activity);
         activity.setUpdatedBy(actor.getId());
         return toResponse(activityRepository.save(activity), actor);
     }
@@ -1038,6 +1037,47 @@ public class ActivityServiceImpl implements ActivityService {
                 .userName(first.getUserName())
                 .recordedAt(first.getRecordedAt())
                 .build();
+    }
+
+    /**
+     * Sets the sales and order totals from the products and from older leads, so they always match the outcomes.
+     * SOLD and DELIVERED are sales; ORDER_PLACED is an order that is not delivered yet.
+     * The count is of customers: a customer with one product delivered and another still on order is in both.
+     */
+    private void refreshSalesTotals(Activity activity) {
+        BigDecimal salesAmount = new BigDecimal("0.00");
+        BigDecimal orderAmount = new BigDecimal("0.00");
+        Set<String> soldCustomers = new HashSet<>();
+        Set<String> orderCustomers = new HashSet<>();
+
+        for (ActivityProduct line : saleLinesOf(activity)) {
+            if (isSale(line.getOutcome())) {
+                salesAmount = add(salesAmount, line.getAmount());
+                soldCustomers.add(line.getLeadNumber());
+            } else if (line.getOutcome() == OrderOutcome.ORDER_PLACED) {
+                orderAmount = add(orderAmount, line.getAmount());
+                orderCustomers.add(line.getLeadNumber());
+            }
+        }
+        // Customers recorded as leads before sales moved to the products
+        for (ActivityLead lead : leadRepository.findByActivityIdOrderByRecordedAtAsc(activity.getId())) {
+            if (isSale(lead.getOutcome())) {
+                salesAmount = add(salesAmount, lead.getTotalAmount());
+                soldCustomers.add(lead.getLeadNumber());
+            } else if (lead.getOutcome() == OrderOutcome.ORDER_PLACED) {
+                orderAmount = add(orderAmount, lead.getTotalAmount());
+                orderCustomers.add(lead.getLeadNumber());
+            }
+        }
+
+        activity.setSalesAmount(salesAmount);
+        activity.setOrderAmount(orderAmount);
+        activity.setSoldCount(soldCustomers.size());
+        activity.setOrderCount(orderCustomers.size());
+    }
+
+    private static boolean isSale(OrderOutcome outcome) {
+        return outcome == OrderOutcome.SOLD || outcome == OrderOutcome.DELIVERED;
     }
 
     /** The mobile numbers of the customers with a sale or order in this activity. */
