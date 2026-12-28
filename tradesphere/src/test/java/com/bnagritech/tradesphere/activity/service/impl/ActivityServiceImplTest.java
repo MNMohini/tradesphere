@@ -4,8 +4,12 @@ import com.bnagritech.tradesphere.activity.dto.ActivityProductRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivityResponse;
 import com.bnagritech.tradesphere.activity.dto.ActivitySearchRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivitySummaryResponse;
+import com.bnagritech.tradesphere.activity.dto.AddLeadsRequest;
+import com.bnagritech.tradesphere.activity.dto.LeadItemRequest;
+import com.bnagritech.tradesphere.activity.dto.LeadRequest;
 import com.bnagritech.tradesphere.activity.dto.LeadResponse;
 import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
+import com.bnagritech.tradesphere.activity.model.ActivityProduct;
 import com.bnagritech.tradesphere.activity.dto.CompleteActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.CreateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.PlanActivityRequest;
@@ -23,7 +27,9 @@ import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.auth.repository.UserRepository;
 import com.bnagritech.tradesphere.common.enums.ActivityStatus;
 import com.bnagritech.tradesphere.common.enums.ActivityType;
+import com.bnagritech.tradesphere.common.enums.DisplayType;
 import com.bnagritech.tradesphere.common.enums.OrderOutcome;
+import com.bnagritech.tradesphere.common.enums.ProductStatus;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.VenueType;
@@ -43,6 +49,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -51,10 +58,12 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -571,7 +580,153 @@ class ActivityServiceImplTest {
         verify(leadRepository, never()).save(any(ActivityLead.class));
     }
 
+    // ---- Customers: leads, or sales and orders in the products ----
+
+    @Test
+    void interestedCustomerIsSavedAsALeadAndNotInTheProducts() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        when(leadRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<LeadResponse> recorded = service.addLeads("a1",
+                recordCustomers(customerRequest("9876543210", OrderOutcome.INTERESTED)), promoter);
+
+        verify(leadRepository).saveAll(anyList());
+        assertEquals(OrderOutcome.INTERESTED, recorded.get(0).getOutcome());
+        assertTrue(inProgress.getProducts().isEmpty());
+        assertEquals(1, inProgress.getLeadCount());
+    }
+
+    @Test
+    void soldCustomerIsSavedInTheActivityProductsAndNotAsALead() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk));
+
+        service.addLeads("a1", recordCustomers(saleRequest("9876543210", OrderOutcome.SOLD, "SKU1", 2)), promoter);
+
+        verify(leadRepository, never()).saveAll(anyList());
+        assertEquals(1, inProgress.getProducts().size());
+        ActivityProduct line = inProgress.getProducts().get(0);
+        assertEquals(OrderOutcome.SOLD, line.getOutcome());
+        assertEquals("SKU1", line.getSkuCode());
+        assertEquals(2, line.getQuantity().intValue());
+        assertEquals(new BigDecimal("200.00"), line.getAmount());
+        assertTrue(line.getLeadNumber().startsWith("LD-"));
+        assertNotEquals("9876543210", line.getMobileHash());   // the number itself is not kept
+        assertEquals(1, inProgress.getSoldCount());
+        assertEquals(new BigDecimal("200.00"), inProgress.getSalesAmount());
+    }
+
+    @Test
+    void aCustomerWithASaleCannotBeRecordedAgainInTheSameActivity() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk));
+        service.addLeads("a1", recordCustomers(saleRequest("9876543210", OrderOutcome.SOLD, "SKU1", 1)), promoter);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.addLeads("a1",
+                        recordCustomers(customerRequest("9876543210", OrderOutcome.INTERESTED)), promoter));
+        assertEquals(400, e.getStatusCode().value());
+        assertTrue(e.getReason().contains("already recorded"), e.getReason());
+    }
+
+    @Test
+    void completingTheActivityKeepsTheSalesAlreadyRecorded() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        inProgress.setStartedAt(Instant.now().minusSeconds(600));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk));
+        service.addLeads("a1", recordCustomers(saleRequest("9876543210", OrderOutcome.SOLD, "SKU1", 1)), promoter);
+
+        service.completeActivity("a1", CompleteActivityRequest.builder()
+                .products(List.of(ActivityProductRequest.builder().skuCode("SKU1").facings(4).build()))
+                .build(), promoter);
+
+        assertEquals(2, inProgress.getProducts().size());
+        assertNull(inProgress.getProducts().get(0).getOutcome());                        // the display line
+        assertEquals(4, inProgress.getProducts().get(0).getFacings().intValue());
+        assertEquals(OrderOutcome.SOLD, inProgress.getProducts().get(1).getOutcome());   // the sale is kept
+    }
+
+    @Test
+    void aDisplaySetupStillNeedsADisplayedProductEvenWhenItHasSales() {
+        Activity setup = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        setup.setType(ActivityType.PRODUCT_DISPLAY_SETUP);
+        setup.setDisplayType(DisplayType.END_CAP);
+        setup.setStartedAt(Instant.now().minusSeconds(600));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(setup));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk));
+        service.addLeads("a1", recordCustomers(saleRequest("9876543210", OrderOutcome.SOLD, "SKU1", 1)), promoter);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.completeActivity("a1", CompleteActivityRequest.builder().build(), promoter));
+        assertEquals(400, e.getStatusCode().value());
+        assertTrue(e.getReason().contains("At least one product"), e.getReason());
+    }
+
+    @Test
+    void recorderMarksAnOrderTakenAsDeliveredInTheProducts() {
+        Activity inProgress = activityWithAnOrder();
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        LeadResponse delivered = service.updateLeadOutcome("a1", leadNumber,
+                UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), promoter);
+
+        assertEquals(OrderOutcome.DELIVERED, delivered.getOutcome());
+        assertEquals(OrderOutcome.DELIVERED, inProgress.getProducts().get(0).getOutcome());
+    }
+
+    @Test
+    void anotherPromoterCannotChangeAnOrderInTheProducts() {
+        Activity inProgress = activityWithAnOrder();
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateLeadOutcome("a1", leadNumber,
+                        UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), otherPromoter));
+        assertEquals(404, e.getStatusCode().value());
+        assertEquals(OrderOutcome.ORDER_PLACED, inProgress.getProducts().get(0).getOutcome());
+    }
+
+    /** An IN_PROGRESS activity in which ravi took one order of SKU1 (ORDER_PLACED). */
+    private Activity activityWithAnOrder() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk));
+        service.addLeads("a1", recordCustomers(saleRequest("9876543210", OrderOutcome.ORDER_PLACED, "SKU1", 3)), promoter);
+        return inProgress;
+    }
+
     // ---- helpers ----
+
+    private static AddLeadsRequest recordCustomers(LeadRequest... customers) {
+        return AddLeadsRequest.builder().leads(List.of(customers)).build();
+    }
+
+    private static LeadRequest customerRequest(String mobile, OrderOutcome outcome) {
+        return LeadRequest.builder().customerName("Sharma Ji").mobileNumber(mobile)
+                .consentGiven(true).outcome(outcome).build();
+    }
+
+    private static LeadRequest saleRequest(String mobile, OrderOutcome outcome, String skuCode, int quantity) {
+        return LeadRequest.builder().customerName("Sharma Ji").mobileNumber(mobile).consentGiven(true).outcome(outcome)
+                .items(List.of(LeadItemRequest.builder().skuCode(skuCode).quantity(quantity)
+                        .unitPrice(new BigDecimal("100")).build()))
+                .build();
+    }
+
+    private static Product activeProduct(String skuCode, String name) {
+        Product product = product(skuCode, name);
+        when(product.getStatus()).thenReturn(ProductStatus.ACTIVE);
+        return product;
+    }
 
     private static ActivityLead lead(String id, String recorderLogin, OrderOutcome outcome) {
         return ActivityLead.builder()

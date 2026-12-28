@@ -38,7 +38,7 @@ public class LeadRequest {
     @NotNull(message = "outcome is required")
     private OrderOutcome outcome;
 
-    // Required for SOLD and ORDER_PLACED; not allowed otherwise
+    // Required for SOLD, ORDER_PLACED and DELIVERED; not allowed otherwise
     @Valid
     @Size(max = 50, message = "At most 50 items")
     private List<LeadItemRequest> items;

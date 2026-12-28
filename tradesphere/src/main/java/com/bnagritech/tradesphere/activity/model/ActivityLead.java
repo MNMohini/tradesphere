@@ -58,7 +58,7 @@ public class ActivityLead {
     // ---- Result ----
     private OrderOutcome outcome;
     @Builder.Default
-    private List<ActivitySaleItem> items = new ArrayList<>();   // SOLD and ORDER_PLACED only
+    private List<ActivitySaleItem> items = new ArrayList<>();   // older records only: sales and orders now go to the activity's products
     private BigDecimal totalAmount;
     private PaymentMode paymentMode;     // for SOLD (cash, UPI ...)
     private String remarks;

@@ -49,7 +49,10 @@ public interface ActivityService {
     /** Calls off a PLANNED or IN_PROGRESS activity (the owner or a manager above them). */
     ActivityResponse cancelActivity(String activityNumber, CancelActivityRequest request, User currentUser);
 
-    /** Records customers met, with their orders and sales. */
+    /**
+     * Records customers met. INTERESTED, NOT_INTERESTED and FOLLOW_UP are saved as leads.
+     * SOLD, ORDER_PLACED and DELIVERED are saved as the activity's products (one line per product), not as leads.
+     */
     List<LeadResponse> addLeads(String activityNumber, AddLeadsRequest request, User currentUser);
 
     /** The customers, orders and sales of one activity. */
@@ -57,7 +60,8 @@ public interface ActivityService {
 
     /**
      * The promoter or sales rep who recorded the customer changes its order outcome once the order is known,
-     * e.g. ORDER_PLACED -> DELIVERED. The lead is found by its Mongo id or its number (LD-2627-000123).
+     * e.g. ORDER_PLACED -> DELIVERED. Works for a lead (by its Mongo id or its number, LD-2627-000123) and for a
+     * sale or order kept in the activity's products (by its number).
      */
     LeadResponse updateLeadOutcome(String activityNumber, String leadId, UpdateLeadOutcomeRequest request, User currentUser);
 

@@ -59,6 +59,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -67,6 +70,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -93,8 +97,10 @@ public class ActivityServiceImpl implements ActivityService {
     // Roles that see every activity
     private static final Set<UserRole> SEE_ALL_ROLES = EnumSet.of(UserRole.ADMIN, UserRole.NATIONAL_HEAD);
 
-    // Outcomes that need products (and give an amount)
-    private static final Set<OrderOutcome> WITH_ITEMS = EnumSet.of(OrderOutcome.SOLD, OrderOutcome.ORDER_PLACED);
+    // Sales and orders: their products are saved in the activity's products (not as leads), and they need items
+    private static final Set<OrderOutcome> SALE_OUTCOMES = EnumSet.of(OrderOutcome.SOLD, OrderOutcome.ORDER_PLACED, OrderOutcome.DELIVERED);
+
+    private static final String CUSTOMER_NOT_FOUND = "Customer not found in this activity";
 
     // Outcome changes allowed after a customer was recorded: from -> the outcomes it may move to
     private static final Map<OrderOutcome, Set<OrderOutcome>> LEAD_OUTCOME_CHANGES =
@@ -266,10 +272,11 @@ public class ActivityServiceImpl implements ActivityService {
         if (r.getDisplayType() != null) activity.setDisplayType(r.getDisplayType());
         if (r.getPromotionName() != null) activity.setPromotionName(blankToNull(r.getPromotionName()));
         if (r.getDescription() != null) activity.setDescription(blankToNull(r.getDescription()));
-        if (r.getProducts() != null) activity.setProducts(buildProducts(r.getProducts()));
+        // The sales and orders already recorded stay in the products
+        if (r.getProducts() != null) activity.setProducts(withSaleLinesOf(activity, buildProducts(r.getProducts())));
 
 
-        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), activity.getProducts());
+        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), displayProductsOf(activity));
 
         // Photos of the work, when the app sends them
         if (r.getPhotoFileIds() != null) {
@@ -336,35 +343,57 @@ public class ActivityServiceImpl implements ActivityService {
         if (!already.isEmpty()) {
             throw badRequest("Customer " + mask(already.get(0).getMobileNumber()) + " is already recorded in this activity");
         }
+        // ...and against the sales and orders kept in the activity's products
+        Set<String> saleHashes = saleCustomerHashes(activity);
+        for (String mobile : mobiles) {
+            if (saleHashes.contains(hashMobile(mobile))) {
+                throw badRequest("Customer " + mask(mobile) + " is already recorded in this activity");
+            }
+        }
 
         Instant now = Instant.now();
-        List<ActivityLead> leads = new ArrayList<>();
+        List<ActivityLead> customers = new ArrayList<>();
+        List<ActivityLead> leads = new ArrayList<>();   // INTERESTED, NOT_INTERESTED, FOLLOW_UP: saved as leads
         for (int i = 0; i < r.getLeads().size(); i++) {
-            leads.add(buildLead(r.getLeads().get(i), mobiles.get(i), activity, actor, now));
+            ActivityLead customer = buildLead(r.getLeads().get(i), mobiles.get(i), activity, actor, now);
+            customers.add(customer);
+            if (!SALE_OUTCOMES.contains(customer.getOutcome())) {
+                leads.add(customer);
+            }
         }
 
-        List<ActivityLead> saved;
-        try {
-            saved = leadRepository.saveAll(leads);
-        } catch (DuplicateKeyException e) {
-            throw conflict("One of these customers was just recorded in this activity. Refresh and try again.");
+        if (!leads.isEmpty()) {
+            try {
+                leadRepository.saveAll(leads);
+            } catch (DuplicateKeyException e) {
+                throw conflict("One of these customers was just recorded in this activity. Refresh and try again.");
+            }
         }
+
+        // SOLD, ORDER_PLACED, DELIVERED: their products go into the activity, one line per product
+        List<ActivityProduct> products = new ArrayList<>(allProducts(activity));
+        for (ActivityLead customer : customers) {
+            if (SALE_OUTCOMES.contains(customer.getOutcome())) {
+                products.addAll(saleLines(customer));
+            }
+        }
+        activity.setProducts(products);
 
         // Keep the totals on the activity up to date
-        for (ActivityLead lead : saved) {
+        for (ActivityLead customer : customers) {
             activity.setLeadCount(activity.getLeadCount() + 1);
-            if (lead.getOutcome() == OrderOutcome.SOLD) {
+            if (customer.getOutcome() == OrderOutcome.SOLD) {
                 activity.setSoldCount(activity.getSoldCount() + 1);
-                activity.setSalesAmount(add(activity.getSalesAmount(), lead.getTotalAmount()));
-            } else if (lead.getOutcome() == OrderOutcome.ORDER_PLACED) {
+                activity.setSalesAmount(add(activity.getSalesAmount(), customer.getTotalAmount()));
+            } else if (customer.getOutcome() == OrderOutcome.ORDER_PLACED) {
                 activity.setOrderCount(activity.getOrderCount() + 1);
-                activity.setOrderAmount(add(activity.getOrderAmount(), lead.getTotalAmount()));
+                activity.setOrderAmount(add(activity.getOrderAmount(), customer.getTotalAmount()));
             }
         }
         activity.setUpdatedBy(actor.getId());
         activityRepository.save(activity);
 
-        return saved.stream().map(l -> toLeadResponse(l, actor)).toList();
+        return customers.stream().map(c -> toLeadResponse(c, actor)).toList();
     }
 
     @Override
@@ -380,21 +409,33 @@ public class ActivityServiceImpl implements ActivityService {
         requireRecorder(actor);
 
         Activity activity = findActivity(activityId).orElse(null);
-        ActivityLead lead = findLead(leadId).orElse(null);
-        // Only the person who recorded the customer may change it; anyone else gets a 404
-        if (activity == null || lead == null || !activity.getId().equals(lead.getActivityId())
-                || actor.getUsername() == null || !actor.getUsername().equals(lead.getUserName())) {
-            throw notFound("Customer not found in this activity");
+        String key = leadId == null ? "" : leadId.trim();
+
+        // A customer saved as a lead (also orders taken before sales moved to the products)
+        ActivityLead lead = findLead(key)
+                .filter(l -> activity != null && activity.getId().equals(l.getActivityId()))
+                .orElse(null);
+        if (lead != null) {
+            // Only the person who recorded the customer may change it; anyone else gets a 404
+            if (!isRecorder(lead.getUserName(), actor)) {
+                throw notFound(CUSTOMER_NOT_FOUND);
+            }
+            requireOutcomeChange(lead.getCustomerName(), lead.getOutcome(), r.getOutcome());
+            lead.setOutcome(r.getOutcome());
+            return toLeadResponse(leadRepository.save(lead), actor);
         }
 
-        Set<OrderOutcome> allowed = LEAD_OUTCOME_CHANGES.getOrDefault(lead.getOutcome(), Set.of());
-        if (!allowed.contains(r.getOutcome())) {
-            throw badRequest("The outcome of " + lead.getCustomerName() + " cannot be changed from "
-                    + lead.getOutcome() + " to " + r.getOutcome());
+        // A sale or order: its lines in the activity's products, tied to the customer's number
+        List<ActivityProduct> lines = activity == null ? List.of()
+                : saleLinesOf(activity).stream().filter(line -> key.equals(line.getLeadNumber())).toList();
+        if (lines.isEmpty() || !isRecorder(lines.get(0).getUserName(), actor)) {
+            throw notFound(CUSTOMER_NOT_FOUND);
         }
-
-        lead.setOutcome(r.getOutcome());
-        return toLeadResponse(leadRepository.save(lead), actor);
+        requireOutcomeChange(lines.get(0).getCustomerName(), lines.get(0).getOutcome(), r.getOutcome());
+        lines.forEach(line -> line.setOutcome(r.getOutcome()));
+        activity.setUpdatedBy(actor.getId());
+        activityRepository.save(activity);
+        return toLeadResponse(saleCustomer(activity, lines), actor);
     }
 
     private ActivityLead buildLead(LeadRequest r, String mobile, Activity activity, User actor, Instant now) {
@@ -403,11 +444,11 @@ public class ActivityServiceImpl implements ActivityService {
         }
 
         List<ActivitySaleItem> items = buildSaleItems(r.getItems());
-        if (WITH_ITEMS.contains(r.getOutcome()) && items.isEmpty()) {
+        if (SALE_OUTCOMES.contains(r.getOutcome()) && items.isEmpty()) {
             throw badRequest("items are required when the outcome is " + r.getOutcome() + " (" + r.getCustomerName() + ")");
         }
-        if (!WITH_ITEMS.contains(r.getOutcome()) && !items.isEmpty()) {
-            throw badRequest("items are allowed only for SOLD or ORDER_PLACED (" + r.getCustomerName() + ")");
+        if (!SALE_OUTCOMES.contains(r.getOutcome()) && !items.isEmpty()) {
+            throw badRequest("items are allowed only for SOLD, ORDER_PLACED or DELIVERED (" + r.getCustomerName() + ")");
         }
         if (r.getPaymentMode() != null && r.getOutcome() != OrderOutcome.SOLD) {
             throw badRequest("paymentMode is only for SOLD (" + r.getCustomerName() + ")");
@@ -506,7 +547,8 @@ public class ActivityServiceImpl implements ActivityService {
         if (r.getDisplayType() != null) activity.setDisplayType(r.getDisplayType());
         if (r.getPromotionName() != null) activity.setPromotionName(blankToNull(r.getPromotionName()));
         if (r.getDescription() != null) activity.setDescription(blankToNull(r.getDescription()));
-        if (r.getProducts() != null) activity.setProducts(buildProducts(r.getProducts()));
+        // The sales and orders already recorded stay in the products
+        if (r.getProducts() != null) activity.setProducts(withSaleLinesOf(activity, buildProducts(r.getProducts())));
 
 
         Set<String> own = ownPhotoIds(activity);
@@ -519,7 +561,7 @@ public class ActivityServiceImpl implements ActivityService {
         }
 
         // The rules of the type must still hold after the change
-        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), activity.getProducts());
+        requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), displayProductsOf(activity));
 
         // It goes back to the manager; a sent-back plan goes back for approval first
         activity.setStatus(sentBackPlan ? ActivityStatus.PENDING_APPROVAL : ActivityStatus.SUBMITTED);
@@ -896,6 +938,108 @@ public class ActivityServiceImpl implements ActivityService {
     }
 
 
+    /** Every product line of the activity: display products, and the sales and orders (which have an outcome). */
+    private List<ActivityProduct> allProducts(Activity activity) {
+        return activity.getProducts() == null ? List.of() : activity.getProducts();
+    }
+
+    /** The products that were displayed or arranged (not sales). */
+    private List<ActivityProduct> displayProductsOf(Activity activity) {
+        return allProducts(activity).stream().filter(p -> p.getOutcome() == null).toList();
+    }
+
+    /** The sales and orders recorded in the activity, one line per product. */
+    private List<ActivityProduct> saleLinesOf(Activity activity) {
+        return allProducts(activity).stream().filter(p -> p.getOutcome() != null).toList();
+    }
+
+    /** The display products sent now, followed by the sales and orders already recorded. */
+    private List<ActivityProduct> withSaleLinesOf(Activity activity, List<ActivityProduct> displayProducts) {
+        List<ActivityProduct> all = new ArrayList<>(displayProducts);
+        all.addAll(saleLinesOf(activity));
+        return all;
+    }
+
+    /** One line per product of a sale or order, tied to the customer's number. The mobile number itself is not kept. */
+    private List<ActivityProduct> saleLines(ActivityLead customer) {
+        List<ActivityProduct> lines = new ArrayList<>();
+        for (ActivitySaleItem item : customer.getItems()) {
+            lines.add(ActivityProduct.builder()
+                    .skuCode(item.getSkuCode())
+                    .productName(item.getProductName())
+                    .quantity(item.getQuantity())
+                    .unitPrice(item.getUnitPrice())
+                    .amount(item.getAmount())
+                    .outcome(customer.getOutcome())
+                    .leadNumber(customer.getLeadNumber())
+                    .customerName(customer.getCustomerName())
+                    .mobileHash(hashMobile(customer.getMobileNumber()))
+                    .paymentMode(customer.getPaymentMode())
+                    .userName(customer.getUserName())
+                    .recordedAt(customer.getRecordedAt())
+                    .build());
+        }
+        return lines;
+    }
+
+    /** The customer as one record again (for the response), built from the lines of one sale or order. */
+    private ActivityLead saleCustomer(Activity activity, List<ActivityProduct> lines) {
+        ActivityProduct first = lines.get(0);
+        List<ActivitySaleItem> items = new ArrayList<>();
+        BigDecimal total = null;
+        for (ActivityProduct line : lines) {
+            items.add(ActivitySaleItem.builder()
+                    .skuCode(line.getSkuCode())
+                    .productName(line.getProductName())
+                    .quantity(line.getQuantity())
+                    .unitPrice(line.getUnitPrice())
+                    .amount(line.getAmount())
+                    .build());
+            total = add(total, line.getAmount());
+        }
+        return ActivityLead.builder()
+                .leadNumber(first.getLeadNumber())
+                .activityId(activity.getId())
+                .activityNumber(activity.getActivityNumber())
+                .customerName(first.getCustomerName())
+                .outcome(first.getOutcome())
+                .items(items)
+                .totalAmount(total)
+                .paymentMode(first.getPaymentMode())
+                .userName(first.getUserName())
+                .recordedAt(first.getRecordedAt())
+                .build();
+    }
+
+    /** The mobile numbers of the customers with a sale or order in this activity, as fingerprints. */
+    private Set<String> saleCustomerHashes(Activity activity) {
+        Set<String> hashes = new HashSet<>();
+        for (ActivityProduct line : saleLinesOf(activity)) {
+            hashes.add(line.getMobileHash());
+        }
+        return hashes;
+    }
+
+    /** SHA-256 of the mobile number: recognises the same customer without keeping the number on a sale. */
+    private static String hashMobile(String mobile) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(mobile.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    private void requireOutcomeChange(String customerName, OrderOutcome from, OrderOutcome to) {
+        if (!LEAD_OUTCOME_CHANGES.getOrDefault(from, Set.of()).contains(to)) {
+            throw badRequest("The outcome of " + customerName + " cannot be changed from " + from + " to " + to);
+        }
+    }
+
+    private boolean isRecorder(String userName, User user) {
+        return user.getUsername() != null && user.getUsername().equals(userName);
+    }
+
     /** Accepts the phone's time (offline work) but rejects times in the future or too far in the past. */
     private Instant resolveDeviceTime(Instant deviceTime, Instant now) {
         if (deviceTime == null) {
@@ -1083,7 +1227,7 @@ public class ActivityServiceImpl implements ActivityService {
                 .userName(a.getUserName())
                 .activityDay(LocalDate.parse(a.getActivityDay()))
                 .performedAt(a.getPerformedAt())
-                .productCount(a.getProducts().size())
+                .productCount(displayProductsOf(a).size())
                 .photoCount(a.getActivityPhotos() == null ? 0 : a.getActivityPhotos().size())
                 .withinRange(a.getWithinRange())
                 .planned(a.isPlanned())

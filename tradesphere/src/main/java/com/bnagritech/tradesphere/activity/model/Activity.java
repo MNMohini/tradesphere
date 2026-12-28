@@ -28,7 +28,8 @@ import java.util.List;
 /**
  * One piece of shelf or promotional work, with its photos. It can be planned ahead and can take place
  * at an outlet or anywhere else (mall, park, trade fair ...). Customers met and orders / sales made
- * during it are stored in the activity_leads collection; their totals are kept here.
+ * during it: interested / not interested / follow-up customers are stored in the activity_leads collection;
+ * sales and orders are stored as lines of products. The totals are kept here.
  */
 @Data
 @Builder
@@ -104,7 +105,7 @@ public class Activity {
     @Builder.Default
     private List<MediaRef> activityPhotos = new ArrayList<>();
 
-    // ---- Orders and sales during the activity (details in activity_leads) ----
+    // ---- Orders and sales during the activity (details in products, or in activity_leads for older records) ----
     private int leadCount;               // customers recorded
     private int soldCount;               // customers who bought on the spot
     private int orderCount;              // customers who placed an order
