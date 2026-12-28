@@ -339,8 +339,6 @@ class ActivityServiceImplTest {
                 .type(ActivityType.SHELF_ARRANGEMENT)
                 .venueType(VenueType.MALL)
                 .venueName("Phoenix Mall")
-                .latitude(28.61)
-                .longitude(77.21)
                 .photoFileIds(List.of("f1"))
                 .build();
 
