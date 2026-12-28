@@ -3,8 +3,13 @@ package com.bnagritech.tradesphere.activity.service.impl;
 import com.bnagritech.tradesphere.activity.dto.ActivityProductRequest;
 import com.bnagritech.tradesphere.activity.dto.ActivityResponse;
 import com.bnagritech.tradesphere.activity.dto.ActivitySearchRequest;
+import com.bnagritech.tradesphere.activity.dto.ActivitySummaryResponse;
 import com.bnagritech.tradesphere.activity.dto.CompleteActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.CreateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.PlanActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.CancelActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.ReviewActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.model.Activity;
@@ -13,12 +18,15 @@ import com.bnagritech.tradesphere.activity.repository.ActivityFilter;
 import com.bnagritech.tradesphere.activity.repository.ActivityLeadRepository;
 import com.bnagritech.tradesphere.activity.repository.ActivityRepository;
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.auth.repository.UserRepository;
 import com.bnagritech.tradesphere.common.enums.ActivityStatus;
 import com.bnagritech.tradesphere.common.enums.ActivityType;
 import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.common.enums.UserRole;
 import com.bnagritech.tradesphere.common.enums.VenueType;
 import com.bnagritech.tradesphere.common.util.SequenceGenerator;
+import com.bnagritech.tradesphere.imagekit.dto.MediaFolder;
+import com.bnagritech.tradesphere.imagekit.dto.MediaRef;
 import com.bnagritech.tradesphere.imagekit.service.ImageKitService;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
@@ -44,7 +52,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,6 +68,8 @@ class ActivityServiceImplTest {
     private ActivityLeadRepository leadRepository;
     private OutletRepository outletRepository;
     private ProductRepository productRepository;
+    private ImageKitService imageKitService;
+    private UserRepository userRepository;
     private ActivityServiceImpl service;
 
     // Stored activities carry the login name; userPath carries Mongo ids
@@ -71,9 +84,11 @@ class ActivityServiceImplTest {
         leadRepository = mock(ActivityLeadRepository.class);
         outletRepository = mock(OutletRepository.class);
         productRepository = mock(ProductRepository.class);
+        imageKitService = mock(ImageKitService.class);
+        userRepository = mock(UserRepository.class);
         service = new ActivityServiceImpl(activityRepository, leadRepository, outletRepository, productRepository,
-                mock(VisitRepository.class), mock(ImageKitService.class), mock(TerritoryRepository.class),
-                mock(SequenceGenerator.class));
+                mock(VisitRepository.class), imageKitService, mock(TerritoryRepository.class),
+                mock(SequenceGenerator.class), userRepository);
 
         promoter = user("u1", "ravi", UserRole.PROMOTER);
         otherPromoter = user("u2", "meena", UserRole.PROMOTER);
@@ -244,6 +259,268 @@ class ActivityServiceImplTest {
         assertTrue(e.getReason().contains("within 48 hours"), e.getReason());
     }
 
+    // ---- Approval after a move, and the team ----
+
+    @Test
+    void managerAboveTheOwnerTodayCanVerifyAnActivityRecordedBeforeTheMove() {
+        // Recorded while ravi reported to "old" (the snapshot); ravi now reports to asha (m1)
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(activity("a1", ActivityStatus.SUBMITTED, "ravi", List.of("old"))));
+        User ravi = userWithPath("u1", "ravi", List.of("m1"));
+        when(userRepository.findByUserName("ravi")).thenReturn(Optional.of(ravi));
+
+        ActivityResponse reviewed = service.reviewActivity("a1",
+                ReviewActivityRequest.builder().status(ActivityStatus.VERIFIED).build(), areaManager);
+
+        assertEquals(ActivityStatus.VERIFIED, reviewed.getStatus());
+        assertEquals("asha", reviewed.getReviewedByName());
+    }
+
+    @Test
+    void managerNotAboveTheOwnerCannotSeeOrVerifyTheActivity() {
+        User outsider = user("x9", "bilal", UserRole.AREA_MANAGER);
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(activity("a1", ActivityStatus.SUBMITTED, "ravi", List.of("m1"))));
+        User ravi = userWithPath("u1", "ravi", List.of("m1"));
+        when(userRepository.findByUserName("ravi")).thenReturn(Optional.of(ravi));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.reviewActivity("a1",
+                        ReviewActivityRequest.builder().status(ActivityStatus.VERIFIED).build(), outsider));
+        assertEquals(404, e.getStatusCode().value());
+    }
+
+    @Test
+    void reviewerSearchIncludesThePeopleBelowThemToday() {
+        User ravi = userWithPath("u1", "ravi", List.of("m1"));
+        when(userRepository.findByPath("m1")).thenReturn(List.of(ravi));
+
+        service.searchActivities(new ActivitySearchRequest(), areaManager);
+
+        ActivityFilter filter = capturedSearch();
+        assertEquals("asha", filter.viewerUserName());
+        assertEquals("m1", filter.viewerId());
+        assertEquals(List.of("ravi"), filter.teamUserNames());
+    }
+
+    // ---- Correction after a rejection ----
+
+    @Test
+    void rejectedActivityCanBeCorrectedForTheWindowAfterItWasSentBack() {
+        Activity rejected = activity("a1", ActivityStatus.REJECTED, "ravi", List.of("m1"));
+        rejected.setCreatedAt(Instant.now().minus(Duration.ofDays(5)));    // recorded five days ago
+        rejected.setReviewedAt(Instant.now().minus(Duration.ofHours(2)));  // sent back two hours ago
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(rejected));
+
+        ActivityResponse updated = service.updateActivity("a1",
+                UpdateActivityRequest.builder().description("Photo retaken").build(), promoter);
+
+        assertEquals(ActivityStatus.SUBMITTED, updated.getStatus());
+    }
+
+    @Test
+    void rejectedActivityCannotBeCorrectedLongAfterItWasSentBack() {
+        Activity rejected = activity("a1", ActivityStatus.REJECTED, "ravi", List.of("m1"));
+        rejected.setCreatedAt(Instant.now().minus(Duration.ofDays(30)));
+        rejected.setReviewedAt(Instant.now().minus(Duration.ofDays(3)));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(rejected));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateActivity("a1", UpdateActivityRequest.builder().build(), promoter));
+        assertEquals(400, e.getStatusCode().value());
+    }
+
+    // ---- Photos ----
+
+    @Test
+    void photosSentWhenRecordingAreSavedOnTheActivity() {
+        stubPhoto("f1");
+        CreateActivityRequest r = CreateActivityRequest.builder()
+                .type(ActivityType.SHELF_ARRANGEMENT)
+                .venueType(VenueType.MALL)
+                .venueName("Phoenix Mall")
+                .latitude(28.61)
+                .longitude(77.21)
+                .photoFileIds(List.of("f1"))
+                .build();
+
+        ActivityResponse recorded = service.createActivity(r, promoter);
+
+        assertEquals(1, recorded.getPhotos().size());
+        assertEquals("f1", recorded.getPhotos().get(0).getFileId());
+    }
+
+    @Test
+    void photosSentWhenCompletingAPlannedActivityAreSaved() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        inProgress.setStartedAt(Instant.now().minusSeconds(600));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        stubPhoto("f2");
+
+        ActivityResponse done = service.completeActivity("a1",
+                CompleteActivityRequest.builder().photoFileIds(List.of("f2")).build(), promoter);
+
+        assertEquals(ActivityStatus.SUBMITTED, done.getStatus());
+        assertEquals(1, done.getPhotos().size());
+        assertEquals("f2", done.getPhotos().get(0).getFileId());
+    }
+
+    // ---- Plan approval ----
+
+    @Test
+    void aNewPlanIsSentForApprovalInsteadOfBeingReadyToStart() {
+        ActivityResponse planned = service.planActivity(mallPlan(), promoter);
+
+        assertEquals(ActivityStatus.PENDING_APPROVAL, planned.getStatus());
+    }
+
+    @Test
+    void aPlanWaitingForApprovalCannotBeStarted() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(pendingPlan("a1", "ravi", List.of("m1"), today())));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.startActivity("a1", startAt(), promoter));
+        assertEquals(400, e.getStatusCode().value());
+        assertTrue(e.getReason().contains("waiting for manager approval"), e.getReason());
+    }
+
+    @Test
+    void approvedPlanCanBeStartedByThePromoter() {
+        Activity plan = pendingPlan("a1", "ravi", List.of("m1"), today());
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(plan));
+
+        ActivityResponse approved = service.approvePlan("a1", planReview(true, null), areaManager);
+        assertEquals(ActivityStatus.PLANNED, approved.getStatus());
+        assertEquals("asha", approved.getReviewedByName());
+
+        ActivityResponse started = service.startActivity("a1", startAt(), promoter);
+        assertEquals(ActivityStatus.IN_PROGRESS, started.getStatus());
+    }
+
+    @Test
+    void managerSendsAPlanBackWithAReason() {
+        Activity plan = pendingPlan("a1", "ravi", List.of("m1"), today());
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(plan));
+
+        ActivityResponse back = service.approvePlan("a1", planReview(false, "Wrong outlet, use OUT2"), areaManager);
+
+        assertEquals(ActivityStatus.REJECTED, back.getStatus());
+        assertEquals("Wrong outlet, use OUT2", plan.getReviewRemarks());
+    }
+
+    @Test
+    void sendingAPlanBackNeedsAReason() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(pendingPlan("a1", "ravi", List.of("m1"), today())));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.approvePlan("a1", planReview(false, "  "), areaManager));
+        assertEquals(400, e.getStatusCode().value());
+    }
+
+    @Test
+    void promoterCannotApproveTheirOwnPlan() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(pendingPlan("a1", "ravi", List.of("m1"), today())));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.approvePlan("a1", planReview(true, null), promoter));
+        assertEquals(403, e.getStatusCode().value());
+    }
+
+    @Test
+    void onlyAPlanWaitingForApprovalCanBeApproved() {
+        Activity alreadyApproved = pendingPlan("a1", "ravi", List.of("m1"), today());
+        alreadyApproved.setStatus(ActivityStatus.PLANNED);
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(alreadyApproved));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.approvePlan("a1", planReview(true, null), areaManager));
+        assertEquals(400, e.getStatusCode().value());
+    }
+
+    @Test
+    void aPlanForAPastDayCannotBeApproved() {
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(
+                pendingPlan("a1", "ravi", List.of("m1"), LocalDate.now(IST).minusDays(1).toString())));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.approvePlan("a1", planReview(true, null), areaManager));
+        assertEquals(400, e.getStatusCode().value());
+    }
+
+    @Test
+    void aPlanSentBackIsCorrectedAndGoesBackForApproval() {
+        Activity plan = pendingPlan("a1", "ravi", List.of("m1"), LocalDate.now(IST).plusDays(2).toString());
+        plan.setStatus(ActivityStatus.REJECTED);
+        plan.setReviewedBy("m1");
+        plan.setReviewRemarks("Wrong outlet");
+        plan.setCreatedAt(Instant.now().minus(Duration.ofDays(10)));  // far past the 48-hour window
+        plan.setReviewedAt(Instant.now().minus(Duration.ofDays(3)));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(plan));
+
+        ActivityResponse updated = service.updateActivity("a1",
+                UpdateActivityRequest.builder().description("Now at OUT2").build(), promoter);
+
+        assertEquals(ActivityStatus.PENDING_APPROVAL, updated.getStatus());
+        assertNull(plan.getReviewRemarks());
+    }
+
+    @Test
+    void aPlanWaitingForApprovalCanBeCancelledByThePromoter() {
+        when(activityRepository.findById("a1"))
+                .thenReturn(Optional.of(pendingPlan("a1", "ravi", List.of("m1"), today())));
+
+        ActivityResponse cancelled = service.cancelActivity("a1",
+                CancelActivityRequest.builder().reason("Not needed").build(), promoter);
+
+        assertEquals(ActivityStatus.CANCELLED, cancelled.getStatus());
+    }
+
+    @Test
+    void theNightlyJobMarksPlansNeverApprovedOrStartedAsMissed() {
+        String yesterday = LocalDate.now(IST).minusDays(1).toString();
+        Activity pending = pendingPlan("a1", "ravi", List.of("m1"), yesterday);
+        when(activityRepository.findByStatusAndActivityDayLessThan(ActivityStatus.PENDING_APPROVAL, today()))
+                .thenReturn(List.of(pending));
+
+        assertEquals(1, service.markMissedActivities());
+        assertEquals(ActivityStatus.MISSED, pending.getStatus());
+    }
+
+    // ---- The manager's queue of plans to approve ----
+
+    @Test
+    void managerQueueShowsPlansWaitingForApprovalForTheNextDays() {
+        Activity plan = pendingPlan("a1", "ravi", List.of("m1"), LocalDate.now(IST).plusDays(2).toString());
+        when(activityRepository.search(any(ActivityFilter.class))).thenReturn(List.of(plan));
+
+        List<ActivitySummaryResponse> queue = service.listPlanApprovals(areaManager);
+
+        assertEquals(1, queue.size());
+        assertEquals(ActivityStatus.PENDING_APPROVAL, queue.get(0).getStatus());
+        assertEquals("ravi", queue.get(0).getUserName());
+        ActivityFilter filter = capturedSearch();
+        assertEquals(ActivityStatus.PENDING_APPROVAL, filter.status());
+        assertEquals(today(), filter.fromDay());
+        assertEquals(LocalDate.now(IST).plusDays(60).toString(), filter.toDay());
+    }
+
+    @Test
+    void promoterHasNoApprovalQueue() {
+        assertTrue(service.listPlanApprovals(promoter).isEmpty());
+        verify(activityRepository, never()).search(any(ActivityFilter.class));
+    }
+
+    @Test
+    void managerDoesNotSeeTheirOwnPlanInTheQueue() {
+        Activity own = pendingPlan("a2", "asha", List.of("m1"), LocalDate.now(IST).plusDays(1).toString());
+        when(activityRepository.search(any(ActivityFilter.class))).thenReturn(List.of(own));
+
+        assertTrue(service.listPlanApprovals(areaManager).isEmpty());
+    }
+
     // ---- helpers ----
 
     private static User user(String id, String username, UserRole role) {
@@ -299,6 +576,42 @@ class ActivityServiceImplTest {
         when(product.getSkuCode()).thenReturn(skuCode);
         when(product.getName()).thenReturn(name);
         return product;
+    }
+
+    private static String today() {
+        return LocalDate.now(IST).toString();
+    }
+
+    private static Activity pendingPlan(String id, String ownerLogin, List<String> userPath, String activityDay) {
+        Activity plan = activity(id, ActivityStatus.PENDING_APPROVAL, ownerLogin, userPath);
+        plan.setPlanned(true);
+        plan.setActivityDay(activityDay);
+        return plan;
+    }
+
+    private static PlanActivityRequest mallPlan() {
+        return PlanActivityRequest.builder()
+                .type(ActivityType.SHELF_ARRANGEMENT)
+                .venueType(VenueType.MALL)
+                .venueName("Phoenix Mall")
+                .plannedDate(LocalDate.now(IST).plusDays(2))
+                .build();
+    }
+
+    private static ReviewPlanRequest planReview(boolean approved, String remarks) {
+        return ReviewPlanRequest.builder().approved(approved).remarks(remarks).build();
+    }
+
+    private static User userWithPath(String id, String username, List<String> path) {
+        User user = user(id, username, UserRole.PROMOTER);
+        when(user.getPath()).thenReturn(path);
+        return user;
+    }
+
+    private void stubPhoto(String fileId) {
+        MediaRef photo = MediaRef.builder().fileId(fileId).url("https://ik.example/" + fileId + ".jpg").build();
+        when(imageKitService.verifyUploadedFile(eq(fileId), eq(MediaFolder.VISIT_IMAGES), anyString()))
+                .thenReturn(photo);
     }
 
     private ActivityFilter capturedSearch() {

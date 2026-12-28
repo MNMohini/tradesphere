@@ -10,6 +10,7 @@ import com.bnagritech.tradesphere.activity.dto.CreateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.LeadResponse;
 import com.bnagritech.tradesphere.activity.dto.PlanActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.ReviewActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.service.ActivityService;
@@ -121,6 +122,21 @@ public class ActivityController {
             @Valid @RequestBody UpdateActivityRequest request,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(activityService.updateActivity(activityId, request, currentUser));
+    }
+
+    // GET /api/activities/plan-approvals   plans waiting for the caller's approval (managers)
+    @GetMapping("/plan-approvals")
+    public ResponseEntity<List<ActivitySummaryResponse>> planApprovals(@AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(activityService.listPlanApprovals(currentUser));
+    }
+
+    // PATCH /api/activities/{activityId}/approve-plan
+    @PatchMapping("/{activityId}/approve-plan")
+    public ResponseEntity<ActivityResponse> approvePlan(
+            @PathVariable String activityId,
+            @Valid @RequestBody ReviewPlanRequest request,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(activityService.approvePlan(activityId, request, currentUser));
     }
 
     // PATCH /api/activities/{activityId}/review

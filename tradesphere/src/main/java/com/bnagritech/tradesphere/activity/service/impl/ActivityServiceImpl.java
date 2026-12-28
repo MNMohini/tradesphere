@@ -13,6 +13,7 @@ import com.bnagritech.tradesphere.activity.dto.LeadRequest;
 import com.bnagritech.tradesphere.activity.dto.LeadResponse;
 import com.bnagritech.tradesphere.activity.dto.PlanActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.ReviewActivityRequest;
+import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.model.Activity;
@@ -24,6 +25,7 @@ import com.bnagritech.tradesphere.activity.repository.ActivityLeadRepository;
 import com.bnagritech.tradesphere.activity.repository.ActivityRepository;
 import com.bnagritech.tradesphere.activity.service.ActivityService;
 import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.auth.repository.UserRepository;
 import com.bnagritech.tradesphere.common.enums.ActivityStatus;
 import com.bnagritech.tradesphere.common.enums.ActivityType;
 import com.bnagritech.tradesphere.common.enums.DisplayType;
@@ -101,6 +103,7 @@ public class ActivityServiceImpl implements ActivityService {
     private final ImageKitService imageKitService;
     private final TerritoryRepository territoryRepository;
     private final SequenceGenerator sequenceGenerator;
+    private final UserRepository userRepository;
 
     // application.properties:  app.activity.radius-meters=150
     @Value("${app.activity.radius-meters:150}")
@@ -163,6 +166,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setPromotionName(promotionName);
         activity.setDescription(blankToNull(r.getDescription()));
         activity.setProducts(products);
+        activity.setActivityPhotos(photos);
 
         return toResponse(saveNew(activity, clientActivityId, actor));
     }
@@ -192,7 +196,7 @@ public class ActivityServiceImpl implements ActivityService {
         }
         Venue venue = resolveVenue(r.getVenueType(), r.getOutletCode(), r.getVenueName(), r.getVenueAddress());
 
-        Activity activity = newActivity(actor, r.getType(), venue, clientActivityId, true, ActivityStatus.PLANNED,
+        Activity activity = newActivity(actor, r.getType(), venue, clientActivityId, true, ActivityStatus.PENDING_APPROVAL,
                 r.getPlannedDate().toString());
         activity.setVenueLocation(venue.location());
         activity.setBeatId(venue.outlet() != null ? venue.outlet().getBeatId() : null);
@@ -209,6 +213,9 @@ public class ActivityServiceImpl implements ActivityService {
         if (activity.getStatus() == ActivityStatus.IN_PROGRESS) {
             return toResponse(activity);
         }
+        if (activity.getStatus() == ActivityStatus.PENDING_APPROVAL) {
+            throw badRequest("This plan is waiting for manager approval. It can be started once it is approved.");
+        }
         if (activity.getStatus() != ActivityStatus.PLANNED) {
             throw badRequest("Only a PLANNED activity can be started. Current status: " + activity.getStatus());
         }
@@ -221,7 +228,7 @@ public class ActivityServiceImpl implements ActivityService {
         }
 
         // Only one activity in progress at a time
-        ActivityFilter running = new ActivityFilter(null, null, actor.getUsername(), null, null,
+        ActivityFilter running = new ActivityFilter(null, null, null, actor.getUsername(), null, null,
                 ActivityStatus.IN_PROGRESS, null, null, null, null, null, 1);
         List<Activity> inProgress = activityRepository.search(running);
         if (!inProgress.isEmpty()) {
@@ -266,6 +273,14 @@ public class ActivityServiceImpl implements ActivityService {
 
         requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), activity.getProducts());
 
+        // Photos of the work, when the app sends them
+        if (r.getPhotoFileIds() != null) {
+            List<MediaRef> photos = loadPhotos(r.getPhotoFileIds(), ownPhotoIds(activity), actor, Instant.now());
+            if (!photos.isEmpty()) {
+                activity.setActivityPhotos(photos);
+            }
+        }
+
         activity.setPerformedAt(performedAt);
         activity.setStatus(ActivityStatus.SUBMITTED);
         activity.setUpdatedBy(actor.getId());
@@ -278,8 +293,9 @@ public class ActivityServiceImpl implements ActivityService {
         if (!isOwner(activity, actor) && !isManagerOf(actor, activity)) {
             throw forbidden("You are not allowed to cancel this activity");
         }
-        if (activity.getStatus() != ActivityStatus.PLANNED && activity.getStatus() != ActivityStatus.IN_PROGRESS) {
-            throw badRequest("Only a PLANNED or IN_PROGRESS activity can be cancelled. Current status: " + activity.getStatus());
+        if (activity.getStatus() != ActivityStatus.PLANNED && activity.getStatus() != ActivityStatus.PENDING_APPROVAL
+                && activity.getStatus() != ActivityStatus.IN_PROGRESS) {
+            throw badRequest("Only a PLANNED, PENDING_APPROVAL or IN_PROGRESS activity can be cancelled. Current status: " + activity.getStatus());
         }
         if (activity.getSoldCount() > 0 || activity.getOrderCount() > 0) {
             throw badRequest("Sales or orders are recorded in this activity, so it cannot be cancelled. Complete it instead.");
@@ -297,14 +313,15 @@ public class ActivityServiceImpl implements ActivityService {
     @Override
     public List<LeadResponse> addLeads(String activityId, AddLeadsRequest r, User actor) {
         Activity activity = loadOwned(activityId, actor);
+        Instant editUntil = editWindowEnds(activity);
         boolean open = activity.getStatus() == ActivityStatus.IN_PROGRESS
                 || ((activity.getStatus() == ActivityStatus.SUBMITTED || activity.getStatus() == ActivityStatus.REJECTED)
-                    && activity.getCreatedAt() != null
-                    && activity.getCreatedAt().plus(EDIT_WINDOW).isAfter(Instant.now()));
+                    && editUntil != null
+                    && editUntil.isAfter(Instant.now()));
         if (!open) {
             throw badRequest("Customers can be added while the activity is IN_PROGRESS, or within "
                     + EDIT_WINDOW.toHours() + " hours of "
-                    + "recording it before it is verified. Current status: " + activity.getStatus());
+                    + "recording it (or of being sent back) before it is verified. Current status: " + activity.getStatus());
         }
 
         // The same customer (mobile) only once per activity: in this request and against what is saved
@@ -452,9 +469,18 @@ public class ActivityServiceImpl implements ActivityService {
         if (activity.getStatus() != ActivityStatus.SUBMITTED && activity.getStatus() != ActivityStatus.REJECTED) {
             throw badRequest("Only a SUBMITTED or REJECTED activity can be changed. Current status: " + activity.getStatus());
         }
-        if (activity.getCreatedAt() != null
-                && activity.getCreatedAt().plus(EDIT_WINDOW).isBefore(Instant.now())) {
-            throw badRequest("An activity can be changed only within " + EDIT_WINDOW.toHours() + " hours of recording it");
+        // A plan the manager sent back goes through approval again; it has not been done yet
+        boolean sentBackPlan = isSentBackPlan(activity);
+        if (sentBackPlan) {
+            if (LocalDate.parse(activity.getActivityDay()).isBefore(LocalDate.now(IST))) {
+                throw badRequest("This plan is for " + activity.getActivityDay() + ", which has passed. Plan again instead.");
+            }
+        } else {
+            Instant editUntil = editWindowEnds(activity);
+            if (editUntil != null && editUntil.isBefore(Instant.now())) {
+                throw badRequest("An activity can be changed only within " + EDIT_WINDOW.toHours()
+                        + " hours of recording it (or of being sent back for correction)");
+            }
         }
 
         if (r.getDisplayType() != null) activity.setDisplayType(r.getDisplayType());
@@ -475,12 +501,42 @@ public class ActivityServiceImpl implements ActivityService {
         // The rules of the type must still hold after the change
         requireTypeRules(activity.getType(), activity.getDisplayType(), activity.getPromotionName(), activity.getProducts());
 
-        // It goes back to the manager
-        activity.setStatus(ActivityStatus.SUBMITTED);
+        // It goes back to the manager; a sent-back plan goes back for approval first
+        activity.setStatus(sentBackPlan ? ActivityStatus.PENDING_APPROVAL : ActivityStatus.SUBMITTED);
         activity.setReviewedBy(null);
         activity.setReviewedByName(null);
         activity.setReviewedAt(null);
         activity.setReviewRemarks(null);
+        activity.setUpdatedBy(actor.getId());
+        return toResponse(activityRepository.save(activity));
+    }
+
+    @Override
+    public ActivityResponse approvePlan(String activityId, ReviewPlanRequest r, User actor) {
+        Activity activity = loadVisible(activityId, actor);
+
+        if (!isManagerOf(actor, activity)) {
+            throw forbidden("Only a manager above the person who planned it can approve or send back a plan");
+        }
+        if (activity.getStatus() != ActivityStatus.PENDING_APPROVAL) {
+            throw badRequest("Only a plan waiting for approval can be approved. Current status: " + activity.getStatus());
+        }
+        if (LocalDate.parse(activity.getActivityDay()).isBefore(LocalDate.now(IST))) {
+            throw badRequest("This plan is for " + activity.getActivityDay() + ", which has passed");
+        }
+        if (r.getApproved() == null) {
+            throw badRequest("approved is required (true to approve, false to send the plan back)");
+        }
+        String remarks = blankToNull(r.getRemarks());
+        if (!r.getApproved() && remarks == null) {
+            throw badRequest("remarks (the reason) are required when a plan is sent back");
+        }
+
+        activity.setStatus(r.getApproved() ? ActivityStatus.PLANNED : ActivityStatus.REJECTED);
+        activity.setReviewedBy(actor.getId());
+        activity.setReviewedByName(actor.getUsername());
+        activity.setReviewedAt(Instant.now());
+        activity.setReviewRemarks(remarks);
         activity.setUpdatedBy(actor.getId());
         return toResponse(activityRepository.save(activity));
     }
@@ -524,6 +580,23 @@ public class ActivityServiceImpl implements ActivityService {
     }
 
     @Override
+    public List<ActivitySummaryResponse> listPlanApprovals(User actor) {
+        if (RECORDER_ROLES.contains(actor.getRole())) {
+            return List.of();
+        }
+        LocalDate today = LocalDate.now(IST);
+        ActivitySearchRequest r = ActivitySearchRequest.builder()
+                .status(ActivityStatus.PENDING_APPROVAL)
+                .fromDate(today)
+                .toDate(today.plusDays(MAX_PLAN_DAYS_AHEAD))
+                .build();
+        // A manager cannot approve their own plan, so it is left out of their queue
+        return searchActivities(r, actor).stream()
+                .filter(plan -> !actor.getUsername().equals(plan.getUserName()))
+                .toList();
+    }
+
+    @Override
     public List<ActivitySummaryResponse> searchActivities(ActivitySearchRequest r, User actor) {
         LocalDate from = r.getFromDate();
         LocalDate to = r.getToDate();
@@ -559,11 +632,13 @@ public class ActivityServiceImpl implements ActivityService {
                 : typedName == null ? null : typedName.toLowerCase(Locale.ROOT);
         int limit = r.getLimit() != null ? r.getLimit() : DEFAULT_SEARCH_LIMIT;
 
-        // Everyone except admins and national heads sees their own activities and those of people below them
+        // Everyone except admins and national heads sees their own activities and those of people below them,
+        // both as the hierarchy was when each activity was recorded and as it is today
         boolean seeAll = SEE_ALL_ROLES.contains(actor.getRole());
         ActivityFilter filter = new ActivityFilter(
                 seeAll ? null : actor.getUsername(),
                 seeAll ? null : actor.getId(),
+                seeAll ? null : teamLoginNames(actor),
                 recordedBy,
                 blankToNull(r.getOutletCode()),
                 r.getType(),
@@ -585,7 +660,10 @@ public class ActivityServiceImpl implements ActivityService {
     @Override
     public int markMissedActivities() {
         String today = LocalDate.now(IST).toString();
-        List<Activity> overdue = activityRepository.findByStatusAndActivityDayLessThan(ActivityStatus.PLANNED, today);
+        // A plan that was never approved, or never started, has missed its day too
+        List<Activity> overdue = new ArrayList<>(
+                activityRepository.findByStatusAndActivityDayLessThan(ActivityStatus.PLANNED, today));
+        overdue.addAll(activityRepository.findByStatusAndActivityDayLessThan(ActivityStatus.PENDING_APPROVAL, today));
         for (Activity activity : overdue) {
             activity.setStatus(ActivityStatus.MISSED);
             activity.setUpdatedBy("system");
@@ -832,7 +910,10 @@ public class ActivityServiceImpl implements ActivityService {
         return user.getUsername() != null && user.getUsername().equals(activity.getUserName());
     }
 
-    /** A manager above the owner: in the owner's hierarchy path, or admin / national head. */
+    /**
+     * A manager above the owner, or admin / national head. "Above" is checked against the path the activity was
+     * recorded with and against the owner's path today, so someone moved to a new manager is covered too.
+     */
     private boolean isManagerOf(User user, Activity activity) {
         if (isOwner(activity, user)) {
             return false;
@@ -840,7 +921,27 @@ public class ActivityServiceImpl implements ActivityService {
         if (SEE_ALL_ROLES.contains(user.getRole())) {
             return true;
         }
-        return activity.getUserPath() != null && activity.getUserPath().contains(user.getId());
+        if (activity.getUserPath() != null && activity.getUserPath().contains(user.getId())) {
+            return true;
+        }
+        return currentPathOfOwner(activity).contains(user.getId());
+    }
+
+    /** The owner's hierarchy path as it is today (empty if the owner no longer exists). */
+    private List<String> currentPathOfOwner(Activity activity) {
+        if (activity.getUserName() == null) {
+            return List.of();
+        }
+        return userRepository.findByUserName(activity.getUserName())
+                .map(User::getPath)
+                .orElse(List.of());
+    }
+
+    /** Login names of everyone whose path today includes this user, at any depth: their current team. */
+    private List<String> teamLoginNames(User viewer) {
+        return userRepository.findByPath(viewer.getId()).stream()
+                .map(User::getUsername)
+                .toList();
     }
 
     private boolean canView(Activity activity, User user) {
@@ -865,6 +966,24 @@ public class ActivityServiceImpl implements ActivityService {
         return findActivity(activityId)
                 .filter(a -> isOwner(a, user))
                 .orElseThrow(() -> notFound("Activity not found"));
+    }
+
+    /**
+     * When the activity can no longer be changed by the person who recorded it: EDIT_WINDOW after it was recorded,
+     * or after it was sent back for correction. Null when there is no time to measure from.
+     */
+    private Instant editWindowEnds(Activity activity) {
+        Instant start = activity.getStatus() == ActivityStatus.REJECTED && activity.getReviewedAt() != null
+                ? activity.getReviewedAt()
+                : activity.getCreatedAt();
+        return start == null ? null : start.plus(EDIT_WINDOW);
+    }
+
+    /** A plan the manager sent back: it was never completed, so it goes through approval again. */
+    private static boolean isSentBackPlan(Activity activity) {
+        return activity.isPlanned()
+                && activity.getStatus() == ActivityStatus.REJECTED
+                && activity.getPerformedAt() == null;
     }
 
     private Activity ownedOrConflict(Activity activity, User user) {

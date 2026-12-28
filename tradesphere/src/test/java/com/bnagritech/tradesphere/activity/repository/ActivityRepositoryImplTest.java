@@ -41,7 +41,7 @@ class ActivityRepositoryImplTest {
 
     @Test
     void viewerScopeMatchesLoginNameForOwnActivitiesAndIdForThoseBelow() {
-        String query = queryFor(new ActivityFilter("ravi", "u1", null, null, null, null, null, null, null, null, null, 100));
+        String query = queryFor(filter("ravi", "u1", null, null));
 
         assertTrue(query.contains("$or"), query);
         assertTrue(query.contains("userName") && query.contains("ravi"), query);
@@ -51,7 +51,7 @@ class ActivityRepositoryImplTest {
 
     @Test
     void recordedByFilterMatchesTheLoginName() {
-        String query = queryFor(new ActivityFilter(null, null, "ravi", null, null, null, null, null, null, null, null, 100));
+        String query = queryFor(filter(null, null, null, "ravi"));
 
         assertTrue(query.contains("userName") && query.contains("ravi"), query);
         assertFalse(query.contains("$or"), query);
@@ -60,16 +60,30 @@ class ActivityRepositoryImplTest {
 
     @Test
     void noViewerScopeAddsNoVisibilityCondition() {
-        String query = queryFor(new ActivityFilter(null, null, null, null, null, null, null, null, null, null, null, 100));
+        String query = queryFor(filter(null, null, null, null));
 
         assertFalse(query.contains("$or"), query);
         assertFalse(query.contains("userPath"), query);
     }
 
     @Test
+    void teamScopeMatchesTheCurrentTeamByLoginName() {
+        String query = queryFor(filter("asha", "m1", List.of("ravi"), null));
+
+        assertTrue(query.contains("$in"), query);
+        assertTrue(query.contains("ravi"), query);
+    }
+
+    @Test
     void everyIndexOfActivityAndLeadNamesOnlyFieldsThatExist() {
         assertIndexesUseRealFields(Activity.class);
         assertIndexesUseRealFields(ActivityLead.class);
+    }
+
+    /** A filter with only the given values; everything else is left open. */
+    private static ActivityFilter filter(String viewerUserName, String viewerId, List<String> team, String recordedBy) {
+        return new ActivityFilter(viewerUserName, viewerId, team, recordedBy,
+                null, null, null, null, null, null, null, null, 100);
     }
 
     private String queryFor(ActivityFilter filter) {

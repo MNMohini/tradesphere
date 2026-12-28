@@ -21,12 +21,17 @@ public class ActivityRepositoryImpl implements ActivityRepositoryCustom {
     public List<Activity> search(ActivityFilter f) {
         List<Criteria> conditions = new ArrayList<>();
 
-        // Visibility: own activities (stored by login name), or those of anyone below the viewer (userPath holds ids).
-        // Both values are needed, so a missing one fails loudly instead of widening the result.
+        // Visibility: own activities (stored by login name), activities recorded while the person was below the
+        // viewer (userPath holds ids), and the viewer's current team (by login name). Both viewer values are needed,
+        // so a missing one fails loudly instead of widening the result.
         if (f.viewerUserName() != null || f.viewerId() != null) {
-            conditions.add(new Criteria().orOperator(
-                    Criteria.where("userName").is(Objects.requireNonNull(f.viewerUserName(), "viewerUserName")),
-                    Criteria.where("userPath").is(Objects.requireNonNull(f.viewerId(), "viewerId"))));
+            List<Criteria> visible = new ArrayList<>();
+            visible.add(Criteria.where("userName").is(Objects.requireNonNull(f.viewerUserName(), "viewerUserName")));
+            visible.add(Criteria.where("userPath").is(Objects.requireNonNull(f.viewerId(), "viewerId")));
+            if (f.teamUserNames() != null && !f.teamUserNames().isEmpty()) {
+                visible.add(Criteria.where("userName").in(f.teamUserNames()));
+            }
+            conditions.add(new Criteria().orOperator(visible));
         }
         if (f.recordedBy() != null) {
             conditions.add(Criteria.where("userName").is(f.recordedBy()));
