@@ -36,15 +36,14 @@ import java.util.List;
 @NoArgsConstructor
 @Document(collection = "activities")
 @CompoundIndexes({
-        @CompoundIndex(name = "user_day",    def = "{'userId': 1, 'activityDay': -1}"),
-        @CompoundIndex(name = "outlet_day",  def = "{'outletId': 1, 'activityDay': -1}"),
+        @CompoundIndex(name = "user_name_day",   def = "{'userName': 1, 'activityDay': -1}"),
+        @CompoundIndex(name = "outlet_code_day", def = "{'outletCode': 1, 'activityDay': -1}"),
         @CompoundIndex(name = "path_day",    def = "{'userPath': 1, 'activityDay': -1}"),
         @CompoundIndex(name = "type_status", def = "{'type': 1, 'status': 1, 'activityDay': -1}"),
         @CompoundIndex(name = "venue_day",   def = "{'venueType': 1, 'activityDay': -1}"),
         @CompoundIndex(name = "status_day",  def = "{'status': 1, 'activityDay': 1}"),
-        // a photo can be used for one activity only
-        @CompoundIndex(name = "before_photo", def = "{'beforePhotos.fileId': 1}"),
-        @CompoundIndex(name = "after_photo",  def = "{'afterPhotos.fileId': 1}")
+        // a photo can be used for one activity only: looked up each time a photo is attached
+        @CompoundIndex(name = "activity_photo", def = "{'activityPhotos.fileId': 1}")
 })
 public class Activity {
 
@@ -69,7 +68,7 @@ public class Activity {
     private VenueType venueType;         // OUTLET, MALL, PARK, TRADE_FAIR, MARKET, EVENT, OTHER
     private String venueName;            // e.g. "Phoenix Mall"; for an outlet, the outlet name
     private String venueAddress;
-    private GeoJsonPoint venueLocation;  // the place itself (outlet location, planned spot, or where it was started)
+    private GeoJsonPoint venueLocation;  // the place itself (outlet location, or where a non-outlet venue was started)
     private String outletCode;           // copies taken at the time
     private String outletName;
     private String territoryId;

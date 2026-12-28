@@ -9,6 +9,7 @@ import org.springframework.data.mongodb.core.query.Query;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** The name must be the repository interface name + "Impl" so Spring Data finds it. */
 @RequiredArgsConstructor
@@ -20,14 +21,15 @@ public class ActivityRepositoryImpl implements ActivityRepositoryCustom {
     public List<Activity> search(ActivityFilter f) {
         List<Criteria> conditions = new ArrayList<>();
 
-        // Hierarchy visibility: own activities, or those of anyone below the viewer
-        if (f.viewerUserName() != null) {
+        // Visibility: own activities (stored by login name), or those of anyone below the viewer (userPath holds ids).
+        // Both values are needed, so a missing one fails loudly instead of widening the result.
+        if (f.viewerUserName() != null || f.viewerId() != null) {
             conditions.add(new Criteria().orOperator(
-                    Criteria.where("userName").is(f.viewerUserName()),
-                    Criteria.where("userPath").is(f.viewerUserName())));
+                    Criteria.where("userName").is(Objects.requireNonNull(f.viewerUserName(), "viewerUserName")),
+                    Criteria.where("userPath").is(Objects.requireNonNull(f.viewerId(), "viewerId"))));
         }
-        if (f.userId() != null) {
-            conditions.add(Criteria.where("userId").is(f.userId()));
+        if (f.recordedBy() != null) {
+            conditions.add(Criteria.where("userName").is(f.recordedBy()));
         }
         if (f.outletCode() != null) {
             conditions.add(Criteria.where("outletCode").is(f.outletCode()));

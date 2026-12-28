@@ -19,5 +19,8 @@ public class ActivityProduct {
     // Units placed on the shelf or display
     private Integer quantity;
 
+    // Shelf facings (how many units face the customer). Sent instead of quantity, or with it.
+    private Integer facings;
+
     private ShelfPosition shelfPosition;
 }

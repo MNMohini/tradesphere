@@ -66,6 +66,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -135,7 +136,7 @@ public class ActivityServiceImpl implements ActivityService {
         Instant performedAt = resolveDeviceTime(r.getPerformedAt(), now);
 
         VenueType venueType = r.getVenueType() != null ? r.getVenueType() : VenueType.OUTLET;
-        Venue venue = resolveVenue(venueType, r.getOutletCode(), r.getVenueName(), r.getVenueAddress(), null, null);
+        Venue venue = resolveVenue(venueType, r.getOutletCode(), r.getVenueName(), r.getVenueAddress());
         List<ActivityProduct> products = buildProducts(r.getProducts());
         String promotionName = blankToNull(r.getPromotionName());
         requireTypeRules(r.getType(), r.getDisplayType(), promotionName, products);
@@ -189,12 +190,7 @@ public class ActivityServiceImpl implements ActivityService {
         if (r.getPlannedDate().isAfter(today.plusDays(MAX_PLAN_DAYS_AHEAD))) {
             throw badRequest("You can plan at most " + MAX_PLAN_DAYS_AHEAD + " days ahead");
         }
-        if ((r.getVenueLatitude() == null) != (r.getVenueLongitude() == null)) {
-            throw badRequest("Send both venueLatitude and venueLongitude, or neither");
-        }
-
-        Venue venue = resolveVenue(r.getVenueType(), r.getOutletCode(), r.getVenueName(), r.getVenueAddress(),
-                r.getVenueLatitude(), r.getVenueLongitude());
+        Venue venue = resolveVenue(r.getVenueType(), r.getOutletCode(), r.getVenueName(), r.getVenueAddress());
 
         Activity activity = newActivity(actor, r.getType(), venue, clientActivityId, true, ActivityStatus.PLANNED,
                 r.getPlannedDate().toString());
@@ -225,16 +221,13 @@ public class ActivityServiceImpl implements ActivityService {
         }
 
         // Only one activity in progress at a time
-        ActivityFilter running = new ActivityFilter(null, actor.getId(), null, null,
+        ActivityFilter running = new ActivityFilter(null, null, actor.getUsername(), null, null,
                 ActivityStatus.IN_PROGRESS, null, null, null, null, null, 1);
         List<Activity> inProgress = activityRepository.search(running);
         if (!inProgress.isEmpty()) {
             throw conflict("Activity " + inProgress.get(0).getActivityNumber()
                     + " is still in progress. Complete or cancel it first.");
         }
-
-        Outlet outlet = activity.getOutletCode() == null ? null
-                : outletRepository.findById(activity.getOutletCode()).orElse(null);;
 
         Range range = checkRange(activity.getVenueLocation(), r.getLatitude(), r.getLongitude());
         GeoJsonPoint where = new GeoJsonPoint(r.getLongitude(), r.getLatitude());
@@ -309,7 +302,8 @@ public class ActivityServiceImpl implements ActivityService {
                     && activity.getCreatedAt() != null
                     && activity.getCreatedAt().plus(EDIT_WINDOW).isAfter(Instant.now()));
         if (!open) {
-            throw badRequest("Customers can be added while the activity is IN_PROGRESS, or within 24 hours of "
+            throw badRequest("Customers can be added while the activity is IN_PROGRESS, or within "
+                    + EDIT_WINDOW.toHours() + " hours of "
                     + "recording it before it is verified. Current status: " + activity.getStatus());
         }
 
@@ -460,7 +454,7 @@ public class ActivityServiceImpl implements ActivityService {
         }
         if (activity.getCreatedAt() != null
                 && activity.getCreatedAt().plus(EDIT_WINDOW).isBefore(Instant.now())) {
-            throw badRequest("An activity can be changed only within 24 hours of recording it");
+            throw badRequest("An activity can be changed only within " + EDIT_WINDOW.toHours() + " hours of recording it");
         }
 
         if (r.getDisplayType() != null) activity.setDisplayType(r.getDisplayType());
@@ -559,12 +553,18 @@ public class ActivityServiceImpl implements ActivityService {
             territoryIds = ids;
             territoryBeatIds = beats;
         }
-        String userId = Boolean.TRUE.equals(r.getMine()) ? actor.getId() : blankToNull(r.getUserName());
+        // Activities are stored with the recorder's login name, which is kept in lower case
+        String typedName = blankToNull(r.getUserName());
+        String recordedBy = Boolean.TRUE.equals(r.getMine()) ? actor.getUsername()
+                : typedName == null ? null : typedName.toLowerCase(Locale.ROOT);
         int limit = r.getLimit() != null ? r.getLimit() : DEFAULT_SEARCH_LIMIT;
 
+        // Everyone except admins and national heads sees their own activities and those of people below them
+        boolean seeAll = SEE_ALL_ROLES.contains(actor.getRole());
         ActivityFilter filter = new ActivityFilter(
-                SEE_ALL_ROLES.contains(actor.getRole()) ? null : actor.getId(),
-                userId,
+                seeAll ? null : actor.getUsername(),
+                seeAll ? null : actor.getId(),
+                recordedBy,
                 blankToNull(r.getOutletCode()),
                 r.getType(),
                 r.getStatus(),
@@ -601,27 +601,28 @@ public class ActivityServiceImpl implements ActivityService {
     private record Venue(VenueType type, Outlet outlet, String name, String address, GeoJsonPoint location) {
     }
 
-    private Venue resolveVenue(VenueType type, String outletId, String venueName, String venueAddress,
-                               Double latitude, Double longitude) {
+    private Venue resolveVenue(VenueType type, String outletId, String venueName, String venueAddress) {
         String id = blankToNull(outletId);
         String name = blankToNull(venueName);
         if (type == VenueType.OUTLET) {
             if (id == null) {
-                throw badRequest("outletId is required when venueType is OUTLET");
+                throw badRequest("outletCode is required when venueType is OUTLET");
             }
+            // The outlet's Mongo id (what the app sends) or its outlet code
             Outlet outlet = outletRepository.findById(id)
+                    .or(() -> outletRepository.findByOutletCode(id))
                     .filter(o -> o.getStatus() == OutletStatus.ACTIVE)
                     .orElseThrow(() -> badRequest("Outlet not found or not active: " + id));
             return new Venue(type, outlet, outlet.getName(), blankToNull(venueAddress), outlet.getLocation());
         }
         if (id != null) {
-            throw badRequest("outletId is only for venueType OUTLET");
+            throw badRequest("outletCode is only for venueType OUTLET");
         }
         if (name == null) {
             throw badRequest("venueName is required for " + type + " (e.g. the mall, park or fair name)");
         }
-        GeoJsonPoint location = latitude != null && longitude != null ? new GeoJsonPoint(longitude, latitude) : null;
-        return new Venue(type, null, name, blankToNull(venueAddress), location);
+        // A place that is not an outlet has no saved location; it is recorded where the work is started
+        return new Venue(type, null, name, blankToNull(venueAddress), null);
     }
 
     /** A new activity with who / where fields filled in. */
@@ -642,7 +643,6 @@ public class ActivityServiceImpl implements ActivityService {
                 .venueType(venue.type())
                 .venueName(venue.name())
                 .venueAddress(venue.address())
-                .outletCode(outlet != null ? outlet.getId() : null)
                 .outletCode(outlet != null ? outlet.getOutletCode() : null)
                 .outletName(outlet != null ? outlet.getName() : null)
                 .territoryId(outlet != null ? outlet.getTerritoryId() : null)
@@ -790,6 +790,7 @@ public class ActivityServiceImpl implements ActivityService {
                     .skuCode(product.getSkuCode())
                     .productName(product.getName())
                     .quantity(item.getQuantity())
+                    .facings(item.getFacings())
                     .shelfPosition(item.getShelfPosition())
                     .build());
         }
@@ -826,8 +827,9 @@ public class ActivityServiceImpl implements ActivityService {
         }
     }
 
+    /** Activities are stored with the login name of the person who recorded them, not the Mongo id. */
     private boolean isOwner(Activity activity, User user) {
-        return activity.getUserName().equals(user.getId());
+        return user.getUsername() != null && user.getUsername().equals(activity.getUserName());
     }
 
     /** A manager above the owner: in the owner's hierarchy path, or admin / national head. */
@@ -948,7 +950,7 @@ public class ActivityServiceImpl implements ActivityService {
 
     /** The person who recorded the customer sees the full number; managers see it masked. */
     private LeadResponse toLeadResponse(ActivityLead l, User viewer) {
-        boolean recorder = viewer.getId().equals(l.getUserName());
+        boolean recorder = viewer.getUsername() != null && viewer.getUsername().equals(l.getUserName());
         return LeadResponse.builder()
                 .id(l.getId())
                 .leadNumber(l.getLeadNumber())

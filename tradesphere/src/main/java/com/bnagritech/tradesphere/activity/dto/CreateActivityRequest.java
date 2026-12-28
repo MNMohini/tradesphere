@@ -23,14 +23,14 @@ import java.util.List;
  * Photos are uploaded to ImageKit first (GET /api/media/upload-auth?folder=VISIT_IMAGES) and their fileIds are sent here.
  *
  * Where:
- *   venueType OUTLET (or empty):  outletId required
- *   MALL, PARK, TRADE_FAIR ...:   venueName required, no outletId
+ *   venueType OUTLET (or empty):  outletCode required (the outlet's Mongo id or its outlet code)
+ *   MALL, PARK, TRADE_FAIR ...:   venueName required, no outletCode
  *
  * Extra rules by type:
  *   SHELF_ARRANGEMENT       nothing extra (products are optional)
  *   PRODUCT_DISPLAY_SETUP   displayType and at least one product
  *   PROMOTIONAL_SETUP       promotionName
- *   FESTIVAL_CAMPAIGN       campaignName
+ *   FESTIVAL_CAMPAIGN       nothing extra
  */
 @Data
 @Builder

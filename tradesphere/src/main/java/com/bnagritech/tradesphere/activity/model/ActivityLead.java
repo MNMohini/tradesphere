@@ -31,7 +31,7 @@ import java.util.List;
 @CompoundIndexes({
         @CompoundIndex(name = "activity_time", def = "{'activityId': 1, 'recordedAt': 1}"),
         @CompoundIndex(name = "mobile_day",    def = "{'mobileNumber': 1, 'leadDay': -1}"),
-        @CompoundIndex(name = "user_day",      def = "{'userId': 1, 'leadDay': -1}"),
+        @CompoundIndex(name = "user_name_day", def = "{'userName': 1, 'leadDay': -1}"),
         @CompoundIndex(name = "path_day",      def = "{'userPath': 1, 'leadDay': -1}"),
         @CompoundIndex(name = "followup",      def = "{'outcome': 1, 'followUpDate': 1}"),
         // the same customer (mobile) only once per activity
