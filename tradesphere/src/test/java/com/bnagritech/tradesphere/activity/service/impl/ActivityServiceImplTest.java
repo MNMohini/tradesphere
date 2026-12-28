@@ -684,6 +684,22 @@ class ActivityServiceImplTest {
     }
 
     @Test
+    void wholeOrderDeliveredMovesItsAmountFromOrdersToSales() {
+        Activity inProgress = activityWithAnOrder();
+        assertEquals(new BigDecimal("300.00"), inProgress.getOrderAmount());
+        assertEquals(1, inProgress.getOrderCount());
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        service.updateLeadOutcome("a1", leadNumber,
+                UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), promoter);
+
+        assertEquals(new BigDecimal("300.00"), inProgress.getSalesAmount());
+        assertEquals(1, inProgress.getSoldCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(inProgress.getOrderAmount()));
+        assertEquals(0, inProgress.getOrderCount());
+    }
+
+    @Test
     void anotherPromoterCannotChangeAnOrderInTheProducts() {
         Activity inProgress = activityWithAnOrder();
         String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
