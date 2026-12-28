@@ -17,6 +17,7 @@ import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
+import com.bnagritech.tradesphere.activity.dto.UpdateProductOutcomeRequest;
 import com.bnagritech.tradesphere.activity.model.Activity;
 import com.bnagritech.tradesphere.activity.model.ActivityLead;
 import com.bnagritech.tradesphere.activity.model.ActivityProduct;
@@ -59,9 +60,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -70,7 +68,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -101,6 +98,7 @@ public class ActivityServiceImpl implements ActivityService {
     private static final Set<OrderOutcome> SALE_OUTCOMES = EnumSet.of(OrderOutcome.SOLD, OrderOutcome.ORDER_PLACED, OrderOutcome.DELIVERED);
 
     private static final String CUSTOMER_NOT_FOUND = "Customer not found in this activity";
+    private static final String PRODUCT_NOT_FOUND = "Product not found in this activity";
 
     // Outcome changes allowed after a customer was recorded: from -> the outcomes it may move to
     private static final Map<OrderOutcome, Set<OrderOutcome>> LEAD_OUTCOME_CHANGES =
@@ -142,7 +140,7 @@ public class ActivityServiceImpl implements ActivityService {
         if (clientActivityId != null) {
             Activity existing = activityRepository.findByClientActivityId(clientActivityId).orElse(null);
             if (existing != null) {
-                return toResponse(ownedOrConflict(existing, actor));
+                return toResponse(ownedOrConflict(existing, actor), actor);
             }
         }
 
@@ -172,7 +170,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setProducts(products);
         activity.setActivityPhotos(photos);
 
-        return toResponse(saveNew(activity, clientActivityId, actor));
+        return toResponse(saveNew(activity, clientActivityId, actor), actor);
     }
 
     // =====================================================================
@@ -187,7 +185,7 @@ public class ActivityServiceImpl implements ActivityService {
         if (clientActivityId != null) {
             Activity existing = activityRepository.findByClientActivityId(clientActivityId).orElse(null);
             if (existing != null) {
-                return toResponse(ownedOrConflict(existing, actor));
+                return toResponse(ownedOrConflict(existing, actor), actor);
             }
         }
 
@@ -208,14 +206,14 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setPromotionName(blankToNull(r.getPromotionName()));
         activity.setDescription(blankToNull(r.getDescription()));
 
-        return toResponse(saveNew(activity, clientActivityId, actor));
+        return toResponse(saveNew(activity, clientActivityId, actor), actor);
     }
 
     @Override
     public ActivityResponse startActivity(String activityId, StartActivityRequest r, User actor) {
         Activity activity = loadOwned(activityId, actor);
         if (activity.getStatus() == ActivityStatus.IN_PROGRESS) {
-            return toResponse(activity);
+            return toResponse(activity, actor);
         }
         if (activity.getStatus() == ActivityStatus.PENDING_APPROVAL) {
             throw badRequest("This plan is waiting for manager approval. It can be started once it is approved.");
@@ -254,7 +252,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setDistanceFromOutletMeters(range.distance());
         activity.setWithinRange(range.within());
         activity.setUpdatedBy(actor.getId());
-        return toResponse(activityRepository.save(activity));
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     @Override
@@ -289,7 +287,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setPerformedAt(performedAt);
         activity.setStatus(ActivityStatus.SUBMITTED);
         activity.setUpdatedBy(actor.getId());
-        return toResponse(activityRepository.save(activity));
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     @Override
@@ -308,7 +306,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setStatus(ActivityStatus.CANCELLED);
         activity.setCancellationReason(r.getReason().trim());
         activity.setUpdatedBy(actor.getId());
-        return toResponse(activityRepository.save(activity));
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     // =====================================================================
@@ -344,9 +342,9 @@ public class ActivityServiceImpl implements ActivityService {
             throw badRequest("Customer " + mask(already.get(0).getMobileNumber()) + " is already recorded in this activity");
         }
         // ...and against the sales and orders kept in the activity's products
-        Set<String> saleHashes = saleCustomerHashes(activity);
+        Set<String> saleMobiles = saleCustomerMobiles(activity);
         for (String mobile : mobiles) {
-            if (saleHashes.contains(hashMobile(mobile))) {
+            if (saleMobiles.contains(mobile)) {
                 throw badRequest("Customer " + mask(mobile) + " is already recorded in this activity");
             }
         }
@@ -431,11 +429,39 @@ public class ActivityServiceImpl implements ActivityService {
         if (lines.isEmpty() || !isRecorder(lines.get(0).getUserName(), actor)) {
             throw notFound(CUSTOMER_NOT_FOUND);
         }
-        requireOutcomeChange(lines.get(0).getCustomerName(), lines.get(0).getOutcome(), r.getOutcome());
+        // Every product must be at the same outcome for the whole customer to change; otherwise each product is updated on its own
+        ActivityProduct first = lines.get(0);
+        if (lines.stream().anyMatch(line -> line.getOutcome() != first.getOutcome())) {
+            throw badRequest("The products of " + first.getCustomerName() + " have different outcomes. "
+                    + "Update each product with its own outcome.");
+        }
+        requireOutcomeChange(first.getCustomerName(), first.getOutcome(), r.getOutcome());
         lines.forEach(line -> line.setOutcome(r.getOutcome()));
         activity.setUpdatedBy(actor.getId());
         activityRepository.save(activity);
         return toLeadResponse(saleCustomer(activity, lines), actor);
+    }
+
+    /** The recorder changes the outcome of one product of a sale or order. The other products keep theirs. */
+    @Override
+    public ActivityResponse updateProductOutcome(String activityId, UpdateProductOutcomeRequest r, User actor) {
+        requireRecorder(actor);
+
+        Activity activity = findActivity(activityId).orElseThrow(() -> notFound(PRODUCT_NOT_FOUND));
+        String leadNumber = r.getLeadNumber().trim();
+        String skuCode = r.getSkuCode().trim();
+        ActivityProduct line = saleLinesOf(activity).stream()
+                .filter(p -> leadNumber.equals(p.getLeadNumber()) && skuCode.equals(p.getSkuCode()))
+                .findFirst()
+                .orElseThrow(() -> notFound(PRODUCT_NOT_FOUND));
+        // Only the person who recorded the sale may change it; anyone else gets a 404
+        if (!isRecorder(line.getUserName(), actor)) {
+            throw notFound(PRODUCT_NOT_FOUND);
+        }
+        requireOutcomeChange(line.getCustomerName(), line.getOutcome(), r.getOutcome());
+        line.setOutcome(r.getOutcome());
+        activity.setUpdatedBy(actor.getId());
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     private ActivityLead buildLead(LeadRequest r, String mobile, Activity activity, User actor, Instant now) {
@@ -570,7 +596,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setReviewedAt(null);
         activity.setReviewRemarks(null);
         activity.setUpdatedBy(actor.getId());
-        return toResponse(activityRepository.save(activity));
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     @Override
@@ -600,7 +626,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setReviewedAt(Instant.now());
         activity.setReviewRemarks(remarks);
         activity.setUpdatedBy(actor.getId());
-        return toResponse(activityRepository.save(activity));
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     @Override
@@ -629,7 +655,7 @@ public class ActivityServiceImpl implements ActivityService {
         activity.setReviewedAt(Instant.now());
         activity.setReviewRemarks(remarks);
         activity.setUpdatedBy(actor.getId());
-        return toResponse(activityRepository.save(activity));
+        return toResponse(activityRepository.save(activity), actor);
     }
 
     // =====================================================================
@@ -638,7 +664,7 @@ public class ActivityServiceImpl implements ActivityService {
 
     @Override
     public ActivityResponse getActivityById(String activityId, User actor) {
-        return toResponse(loadVisible(activityId, actor));
+        return toResponse(loadVisible(activityId, actor), actor);
     }
 
     @Override
@@ -960,7 +986,7 @@ public class ActivityServiceImpl implements ActivityService {
         return all;
     }
 
-    /** One line per product of a sale or order, tied to the customer's number. The mobile number itself is not kept. */
+    /** One line per product of a sale or order, tied to the customer's number, with the mobile number and the remark. */
     private List<ActivityProduct> saleLines(ActivityLead customer) {
         List<ActivityProduct> lines = new ArrayList<>();
         for (ActivitySaleItem item : customer.getItems()) {
@@ -973,7 +999,8 @@ public class ActivityServiceImpl implements ActivityService {
                     .outcome(customer.getOutcome())
                     .leadNumber(customer.getLeadNumber())
                     .customerName(customer.getCustomerName())
-                    .mobileHash(hashMobile(customer.getMobileNumber()))
+                    .mobileNumber(customer.getMobileNumber())
+                    .remarks(customer.getRemarks())
                     .paymentMode(customer.getPaymentMode())
                     .userName(customer.getUserName())
                     .recordedAt(customer.getRecordedAt())
@@ -1002,6 +1029,8 @@ public class ActivityServiceImpl implements ActivityService {
                 .activityId(activity.getId())
                 .activityNumber(activity.getActivityNumber())
                 .customerName(first.getCustomerName())
+                .mobileNumber(first.getMobileNumber())
+                .remarks(first.getRemarks())
                 .outcome(first.getOutcome())
                 .items(items)
                 .totalAmount(total)
@@ -1011,23 +1040,27 @@ public class ActivityServiceImpl implements ActivityService {
                 .build();
     }
 
-    /** The mobile numbers of the customers with a sale or order in this activity, as fingerprints. */
-    private Set<String> saleCustomerHashes(Activity activity) {
-        Set<String> hashes = new HashSet<>();
+    /** The mobile numbers of the customers with a sale or order in this activity. */
+    private Set<String> saleCustomerMobiles(Activity activity) {
+        Set<String> mobiles = new HashSet<>();
         for (ActivityProduct line : saleLinesOf(activity)) {
-            hashes.add(line.getMobileHash());
+            if (line.getMobileNumber() != null) {
+                mobiles.add(line.getMobileNumber());
+            }
         }
-        return hashes;
+        return mobiles;
     }
 
-    /** SHA-256 of the mobile number: recognises the same customer without keeping the number on a sale. */
-    private static String hashMobile(String mobile) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(mobile.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
+    /**
+     * The products as they are. A sale's mobile number is shown in full only to the person who recorded it;
+     * anyone else sees it masked, as on the leads.
+     */
+    private List<ActivityProduct> productsFor(Activity a, User viewer) {
+        return allProducts(a).stream()
+                .map(p -> p.getOutcome() == null || p.getMobileNumber() == null || isRecorder(p.getUserName(), viewer)
+                        ? p
+                        : p.toBuilder().mobileNumber(mask(p.getMobileNumber())).build())
+                .toList();
     }
 
     private void requireOutcomeChange(String customerName, OrderOutcome from, OrderOutcome to) {
@@ -1167,7 +1200,7 @@ public class ActivityServiceImpl implements ActivityService {
     // Mapping and helpers
     // =====================================================================
 
-    private ActivityResponse toResponse(Activity a) {
+    private ActivityResponse toResponse(Activity a, User viewer) {
         return ActivityResponse.builder()
                 .id(a.getId())
                 .activityNumber(a.getActivityNumber())
@@ -1197,7 +1230,7 @@ public class ActivityServiceImpl implements ActivityService {
                 .displayType(a.getDisplayType())
                 .promotionName(a.getPromotionName())
                 .description(a.getDescription())
-                .products(a.getProducts())
+                .products(productsFor(a, viewer))
                 .photos(a.getActivityPhotos())
                 .leadCount(a.getLeadCount())
                 .soldCount(a.getSoldCount())

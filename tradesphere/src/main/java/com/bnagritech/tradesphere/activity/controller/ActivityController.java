@@ -14,6 +14,7 @@ import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
+import com.bnagritech.tradesphere.activity.dto.UpdateProductOutcomeRequest;
 import com.bnagritech.tradesphere.activity.service.ActivityService;
 import com.bnagritech.tradesphere.auth.model.User;
 import jakarta.validation.Valid;
@@ -90,6 +91,15 @@ public class ActivityController {
             @Valid @RequestBody UpdateLeadOutcomeRequest request,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(activityService.updateLeadOutcome(activityId, leadId, request, currentUser));
+    }
+
+    // PATCH /api/activities/{activityId}/products/outcome   recorder marks one product of a sale or order, e.g. ORDER_PLACED -> DELIVERED
+    @PatchMapping("/{activityId}/products/outcome")
+    public ResponseEntity<ActivityResponse> updateProductOutcome(
+            @PathVariable String activityId,
+            @Valid @RequestBody UpdateProductOutcomeRequest request,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(activityService.updateProductOutcome(activityId, request, currentUser));
     }
 
     // POST /api/activities/{activityId}/complete   photos + products -> SUBMITTED to the manager

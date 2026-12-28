@@ -16,7 +16,7 @@ import java.time.Instant;
  * Name and code are copies taken at the time.
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @AllArgsConstructor
 @NoArgsConstructor
 public class ActivityProduct {
@@ -36,10 +36,11 @@ public class ActivityProduct {
     private OrderOutcome outcome;        // SOLD, ORDER_PLACED or DELIVERED
     private String leadNumber;           // the customer's number, e.g. LD-2627-000123; one customer can have several lines
     private String customerName;
-    private String mobileHash;           // SHA-256 of the mobile number: the number itself is not kept here
+    private String mobileNumber;         // in full for the person who recorded the sale; masked for everyone else
     private PaymentMode paymentMode;     // SOLD
     private BigDecimal unitPrice;
     private BigDecimal amount;           // quantity x unitPrice
     private String userName;             // the recorder's login name
+    private String remarks;              // the remark given with the customer
     private Instant recordedAt;
 }

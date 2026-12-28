@@ -9,6 +9,7 @@ import com.bnagritech.tradesphere.activity.dto.LeadItemRequest;
 import com.bnagritech.tradesphere.activity.dto.LeadRequest;
 import com.bnagritech.tradesphere.activity.dto.LeadResponse;
 import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
+import com.bnagritech.tradesphere.activity.dto.UpdateProductOutcomeRequest;
 import com.bnagritech.tradesphere.activity.model.ActivityProduct;
 import com.bnagritech.tradesphere.activity.dto.CompleteActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.CreateActivityRequest;
@@ -58,7 +59,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -614,7 +614,8 @@ class ActivityServiceImplTest {
         assertEquals(2, line.getQuantity().intValue());
         assertEquals(new BigDecimal("200.00"), line.getAmount());
         assertTrue(line.getLeadNumber().startsWith("LD-"));
-        assertNotEquals("9876543210", line.getMobileHash());   // the number itself is not kept
+        assertEquals("9876543210", line.getMobileNumber());
+        assertEquals("Will call on Friday", line.getRemarks());
         assertEquals(1, inProgress.getSoldCount());
         assertEquals(new BigDecimal("200.00"), inProgress.getSalesAmount());
     }
@@ -694,6 +695,82 @@ class ActivityServiceImplTest {
         assertEquals(OrderOutcome.ORDER_PLACED, inProgress.getProducts().get(0).getOutcome());
     }
 
+    @Test
+    void mobileNumberOfASaleIsFullForTheRecorderAndMaskedForTheManager() {
+        Activity inProgress = activityWithAnOrder();
+
+        assertEquals("98XXXXX210", service.getActivityById("a1", areaManager).getProducts().get(0).getMobileNumber());
+        assertEquals("9876543210", service.getActivityById("a1", promoter).getProducts().get(0).getMobileNumber());
+        // masking only changes the response: the number is kept in full on the activity
+        assertEquals("9876543210", inProgress.getProducts().get(0).getMobileNumber());
+    }
+
+    // ---- One product's outcome, updated on its own ----
+
+    @Test
+    void recorderMarksOneProductOfACustomerAsDeliveredAndTheOtherStaysAsItIs() {
+        Activity inProgress = activityWithTwoOrderedProducts();
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        ActivityResponse updated = service.updateProductOutcome("a1",
+                productOutcome(leadNumber, "SKU1", OrderOutcome.DELIVERED), promoter);
+
+        assertEquals(OrderOutcome.DELIVERED, updated.getProducts().get(0).getOutcome());
+        assertEquals(OrderOutcome.ORDER_PLACED, updated.getProducts().get(1).getOutcome());
+    }
+
+    @Test
+    void anotherPromoterCannotUpdateAProduct() {
+        Activity inProgress = activityWithAnOrder();
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateProductOutcome("a1", productOutcome(leadNumber, "SKU1", OrderOutcome.DELIVERED),
+                        otherPromoter));
+        assertEquals(404, e.getStatusCode().value());
+        assertEquals(OrderOutcome.ORDER_PLACED, inProgress.getProducts().get(0).getOutcome());
+    }
+
+    @Test
+    void aSoldProductCannotBeChangedToDelivered() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk));
+        service.addLeads("a1", recordCustomers(saleRequest("9876543210", OrderOutcome.SOLD, "SKU1", 1)), promoter);
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateProductOutcome("a1", productOutcome(leadNumber, "SKU1", OrderOutcome.DELIVERED),
+                        promoter));
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals(OrderOutcome.SOLD, inProgress.getProducts().get(0).getOutcome());
+    }
+
+    @Test
+    void customerWideChangeIsRefusedWhenTheirProductsAreAtDifferentOutcomes() {
+        Activity inProgress = activityWithTwoOrderedProducts();
+        String leadNumber = inProgress.getProducts().get(0).getLeadNumber();
+        service.updateProductOutcome("a1", productOutcome(leadNumber, "SKU1", OrderOutcome.DELIVERED), promoter);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.updateLeadOutcome("a1", leadNumber,
+                        UpdateLeadOutcomeRequest.builder().outcome(OrderOutcome.DELIVERED).build(), promoter));
+        assertEquals(400, e.getStatusCode().value());
+        assertEquals(OrderOutcome.ORDER_PLACED, inProgress.getProducts().get(1).getOutcome());
+    }
+
+    /** An IN_PROGRESS activity in which ravi took one customer's order of SKU1 and SKU2 (both ORDER_PLACED). */
+    private Activity activityWithTwoOrderedProducts() {
+        Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
+        when(activityRepository.findById("a1")).thenReturn(Optional.of(inProgress));
+        Product sunsilk = activeProduct("SKU1", "Sunsilk 180ml");
+        Product dove = activeProduct("SKU2", "Dove 100g");
+        when(productRepository.findAllById(any())).thenReturn(List.of(sunsilk, dove));
+        service.addLeads("a1", recordCustomers(orderOfTwoProducts("9876543210")), promoter);
+        return inProgress;
+    }
+
     /** An IN_PROGRESS activity in which ravi took one order of SKU1 (ORDER_PLACED). */
     private Activity activityWithAnOrder() {
         Activity inProgress = activity("a1", ActivityStatus.IN_PROGRESS, "ravi", List.of("m1"));
@@ -717,9 +794,23 @@ class ActivityServiceImplTest {
 
     private static LeadRequest saleRequest(String mobile, OrderOutcome outcome, String skuCode, int quantity) {
         return LeadRequest.builder().customerName("Sharma Ji").mobileNumber(mobile).consentGiven(true).outcome(outcome)
+                .remarks("Will call on Friday")
                 .items(List.of(LeadItemRequest.builder().skuCode(skuCode).quantity(quantity)
                         .unitPrice(new BigDecimal("100")).build()))
                 .build();
+    }
+
+    private static LeadRequest orderOfTwoProducts(String mobile) {
+        return LeadRequest.builder().customerName("Sharma Ji").mobileNumber(mobile).consentGiven(true)
+                .outcome(OrderOutcome.ORDER_PLACED).remarks("Two products")
+                .items(List.of(
+                        LeadItemRequest.builder().skuCode("SKU1").quantity(1).unitPrice(new BigDecimal("100")).build(),
+                        LeadItemRequest.builder().skuCode("SKU2").quantity(2).unitPrice(new BigDecimal("50")).build()))
+                .build();
+    }
+
+    private static UpdateProductOutcomeRequest productOutcome(String leadNumber, String skuCode, OrderOutcome outcome) {
+        return UpdateProductOutcomeRequest.builder().leadNumber(leadNumber).skuCode(skuCode).outcome(outcome).build();
     }
 
     private static Product activeProduct(String skuCode, String name) {

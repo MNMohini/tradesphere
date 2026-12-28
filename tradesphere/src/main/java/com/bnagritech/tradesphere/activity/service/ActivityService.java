@@ -14,6 +14,7 @@ import com.bnagritech.tradesphere.activity.dto.ReviewPlanRequest;
 import com.bnagritech.tradesphere.activity.dto.StartActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateActivityRequest;
 import com.bnagritech.tradesphere.activity.dto.UpdateLeadOutcomeRequest;
+import com.bnagritech.tradesphere.activity.dto.UpdateProductOutcomeRequest;
 import com.bnagritech.tradesphere.auth.model.User;
 
 import java.util.List;
@@ -64,6 +65,12 @@ public interface ActivityService {
      * sale or order kept in the activity's products (by its number).
      */
     LeadResponse updateLeadOutcome(String activityNumber, String leadId, UpdateLeadOutcomeRequest request, User currentUser);
+
+    /**
+     * The promoter or sales rep who recorded a sale or order changes the outcome of one product of it,
+     * e.g. ORDER_PLACED -> DELIVERED. The other products of the same customer keep their outcome.
+     */
+    ActivityResponse updateProductOutcome(String activityNumber, UpdateProductOutcomeRequest request, User currentUser);
 
     /**
      * The owner changes an activity that is SUBMITTED or REJECTED, within 48 hours of recording it (or of being sent back).
