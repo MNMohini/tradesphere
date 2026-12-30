@@ -262,14 +262,17 @@ public class TripServiceImpl implements TripService {
             double step = 0;
             boolean addsDistance = false;
             if (usable && counted != null) {
-                step = GeoUtils.distanceMeters(counted.getY(), counted.getX(), p.getLatitude(), p.getLongitude());
-                double seconds = Duration.between(countedAt, time).toMillis() / 1000.0;
-                if (seconds > 0 && step / seconds > maxSpeedMps) {
+                // The speed is checked from the latest point. The counted point can be hours old after a long stop,
+                // and over that time even a jump of some kilometres would look slow.
+                double moved = GeoUtils.distanceMeters(latest.getY(), latest.getX(), p.getLatitude(), p.getLongitude());
+                double seconds = Duration.between(latestAt, time).toMillis() / 1000.0;
+                if (seconds > 0 && moved / seconds > maxSpeedMps) {
                     rejected++;
-                    addReason(reasons, "a point jumped " + Math.round(step) + " m in " + Math.round(seconds)
+                    addReason(reasons, "a point jumped " + Math.round(moved) + " m in " + Math.round(seconds)
                             + " s, which is not possible (GPS error)");
                     continue;
                 }
+                step = GeoUtils.distanceMeters(counted.getY(), counted.getX(), p.getLatitude(), p.getLongitude());
                 addsDistance = countsAsDistance(step, countedAccuracy, p.getAccuracyMeters());
             } else if (usable) {
                 // the first usable point has nothing to measure from, so it becomes the counted point
@@ -400,12 +403,14 @@ public class TripServiceImpl implements TripService {
         // An optional last position adds the final stretch under the same rules as GPS batches:
         // accurate enough for distance, far enough from the counted point, and not a GPS jump
         GeoPointDto last = body.getLocation();
-        if (last != null && trip.getLastLocation() != null && trip.getLastPointAt() != null
-                && !now.isBefore(trip.getLastPointAt())) {
-            GeoJsonPoint previous = trip.getLastLocation();
-            double step = GeoUtils.distanceMeters(previous.getY(), previous.getX(), last.getLatitude(), last.getLongitude());
-            double seconds = Duration.between(trip.getLastPointAt(), now).toMillis() / 1000.0;
-            boolean jump = seconds > 0 && step / seconds > maxSpeedMps;
+        GeoJsonPoint latest = trip.getLatestLocation() != null ? trip.getLatestLocation() : trip.getLastLocation();
+        Instant latestAt = trip.getLatestPointAt() != null ? trip.getLatestPointAt() : trip.getLastPointAt();
+        if (last != null && trip.getLastLocation() != null && latestAt != null && !now.isBefore(latestAt)) {
+            GeoJsonPoint counted = trip.getLastLocation();
+            double step = GeoUtils.distanceMeters(counted.getY(), counted.getX(), last.getLatitude(), last.getLongitude());
+            double moved = GeoUtils.distanceMeters(latest.getY(), latest.getX(), last.getLatitude(), last.getLongitude());
+            double seconds = Duration.between(latestAt, now).toMillis() / 1000.0;
+            boolean jump = seconds > 0 && moved / seconds > maxSpeedMps;
             if (!jump && countsAsDistance(step, trip.getLastAccuracyMeters(), last.getAccuracyMeters())) {
                 trip.setActualDistanceMeters(trip.getActualDistanceMeters() + step);
                 trip.setLastLocation(point(last.getLatitude(), last.getLongitude()));
@@ -438,7 +443,9 @@ public class TripServiceImpl implements TripService {
         for (Trip trip : tripRepository.findByStatusAndVisitDayLessThan(TripStatus.ACTIVE, today)) {
             try {
                 trip.setStatus(TripStatus.AUTO_CLOSED);
-                trip.setEndedAt(trip.getLatestPointAt() != null ? trip.getLatestPointAt() : trip.getStartedAt());
+                // Trips from before latestPointAt was added only have lastPointAt
+                Instant lastSeenAt = trip.getLatestPointAt() != null ? trip.getLatestPointAt() : trip.getLastPointAt();
+                trip.setEndedAt(lastSeenAt != null ? lastSeenAt : trip.getStartedAt());
                 trip.setEndReason("AUTO_CLOSED_END_OF_DAY");
                 trip.setUpdatedBy("system");
                 tripRepository.save(trip);

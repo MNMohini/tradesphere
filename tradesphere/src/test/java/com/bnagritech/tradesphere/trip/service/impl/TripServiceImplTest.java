@@ -581,6 +581,87 @@ class TripServiceImplTest {
     }
 
     @Test
+    void aGpsJumpAfterALongStopIsRejected() {
+        Instant start = Instant.now().minusSeconds(7200);
+        Trip trip = activeTrip(start);
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // an hour on one spot, then one fix 3 km away, then back on the spot
+        List<TripPointRequest> fixes = new ArrayList<>();
+        for (int i = 1; i <= 60; i++) {
+            fixes.add(point(26.85, 80.95, 10.0, start.plusSeconds(i * 60L), "still" + i));
+        }
+        fixes.add(point(26.85, metresEast(26.85, 80.95, 3000), 20.0, start.plusSeconds(61 * 60L), "jump"));
+        fixes.add(point(26.85, 80.95, 10.0, start.plusSeconds(62 * 60L), "back1"));
+        fixes.add(point(26.85, 80.95, 10.0, start.plusSeconds(63 * 60L), "back2"));
+
+        TrackResponse response = service.addPoints("TR000000001",
+                trackRequest(fixes.toArray(new TripPointRequest[0])), agent);
+
+        assertEquals(1, response.getRejected());
+        assertEquals(62, response.getAccepted());
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+    }
+
+    @Test
+    void aRideAfterALongStopIsCounted() {
+        Instant start = Instant.now().minusSeconds(7200);
+        Trip trip = activeTrip(start);
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // an hour on one spot, then ten minutes at 30 km/h (500 m a minute)
+        List<TripPointRequest> fixes = new ArrayList<>();
+        for (int i = 1; i <= 60; i++) {
+            fixes.add(point(26.85, 80.95, 10.0, start.plusSeconds(i * 60L), "still" + i));
+        }
+        for (int i = 1; i <= 10; i++) {
+            fixes.add(point(26.85, metresEast(26.85, 80.95, 500.0 * i), 10.0, start.plusSeconds((60 + i) * 60L), "ride" + i));
+        }
+
+        TrackResponse response = service.addPoints("TR000000001",
+                trackRequest(fixes.toArray(new TripPointRequest[0])), agent);
+
+        assertEquals(0, response.getRejected());
+        assertEquals(5000, trip.getActualDistanceMeters(), 5.0);
+    }
+
+    @Test
+    void aFinalLocationThatJumpsAfterALongStopAddsNothing() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(3600));
+        trip.setLatestPointAt(Instant.now().minusSeconds(30));
+        stubTrip(trip);
+        stubSave();
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        service.end("TR000000001", EndTripRequest.builder()
+                .location(GeoPointDto.builder().latitude(26.85).longitude(metresEast(26.85, 80.95, 3000))
+                        .accuracyMeters(5.0).build())
+                .build(), agent);
+
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+    }
+
+    @Test
+    void nightlyJobEndsAnOlderTripWithoutALatestPointAtItsLastPoint() {
+        Instant lastPointAt = Instant.now().minusSeconds(40_000);
+        Trip trip = activeTrip(Instant.now().minusSeconds(80_000));
+        trip.setLatestLocation(null);
+        trip.setLatestPointAt(null);
+        trip.setLastPointAt(lastPointAt);
+        when(tripRepository.findByStatusAndVisitDayLessThan(eq(TripStatus.ACTIVE), any())).thenReturn(List.of(trip));
+
+        assertEquals(1, service.closeStaleTrips());
+        assertEquals(TripStatus.AUTO_CLOSED, trip.getStatus());
+        assertEquals(lastPointAt, trip.getEndedAt());
+    }
+
+    @Test
     void nightlyJobDoesNothingWhileTheFeatureIsOff() {
         ReflectionTestUtils.setField(service, "enabled", false);
 
