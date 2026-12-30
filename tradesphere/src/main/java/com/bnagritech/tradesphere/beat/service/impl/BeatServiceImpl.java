@@ -470,6 +470,8 @@ public class BeatServiceImpl implements BeatService {
         Beat beat = beatRepository.findByBeatId(beatId)
                 .orElseThrow(
                         ()-> new ResourceNotFoundException("Beat Id not found"));
+        // Outlets still pointing at this beat are released first, so none keeps a link to a beat that is gone
+        outletService.releaseAllOutletsOfBeat(beat.getBeatId());
         beatRepository.delete(beat);
         removeBeatFromTerritory(beat.getTerritoryId(), beat.getBeatId());
     }

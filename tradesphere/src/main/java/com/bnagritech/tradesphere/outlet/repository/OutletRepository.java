@@ -24,6 +24,10 @@ public interface OutletRepository extends MongoRepository<Outlet, String>, Outle
     List<Outlet> findByAddressStateIgnoreCase(String state);
     /** Outlets of a beat, used when planning visits. */
     List<Outlet> findByBeatIdAndStatusOrderByNameAsc(String beatId, OutletStatus status);
+    /** Outlets whose beatId is this beat, whether or not the beat's own outlet list names them. */
+    List<Outlet> findByBeatId(String beatId);
+    /** Outlets that point at some beat (used by the startup sweep for beats that were deleted). */
+    List<Outlet> findByBeatIdNotNull();
     /** A beat's outlet list holds Mongo ids or outlet codes, so both are matched. */
     List<Outlet> findByIdInOrOutletCodeIn(Collection<String> ids, Collection<String> outletCodes);
 }

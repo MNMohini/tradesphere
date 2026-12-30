@@ -422,6 +422,32 @@ public class OutletServiceImpl implements OutletService {
         }
     }
 
+    /**
+     * Startup sweep for outlets left pointing at a beat that was deleted before the delete released its outlets.
+     * Clears their beatId, so outlet details stop showing a beat that no longer exists.
+     * A failure is logged and never stops the application from starting.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void removeBeatLinksToDeletedBeats() {
+        try {
+            Set<String> existingBeatIds = beatRepository.findAll().stream()
+                    .map(Beat::getBeatId)
+                    .filter(beatId -> beatId != null)
+                    .collect(Collectors.toSet());
+            List<Outlet> orphaned = outletRepository.findByBeatIdNotNull().stream()
+                    .filter(outlet -> !existingBeatIds.contains(outlet.getBeatId()))
+                    .toList();
+            if (orphaned.isEmpty()) {
+                return;
+            }
+            orphaned.forEach(outlet -> outlet.setBeatId(null));
+            outletRepository.saveAll(orphaned);
+            log.info("Cleared the beat link of {} outlet(s) whose beat no longer exists", orphaned.size());
+        } catch (RuntimeException e) {
+            log.warn("Could not clear beat links to deleted beats: {}", e.getMessage());
+        }
+    }
+
     @Override
     public List<OutletSummaryResponse> getAllOutlets() {
         return outletRepository.findAll()
@@ -501,6 +527,19 @@ public class OutletServiceImpl implements OutletService {
         if (!changed.isEmpty()) {
             outletRepository.saveAll(changed);
         }
+    }
+
+    @Override
+    public void releaseAllOutletsOfBeat(String beatId) {
+        if (blankToNull(beatId) == null) {
+            return;
+        }
+        List<Outlet> changed = outletRepository.findByBeatId(beatId);
+        if (changed.isEmpty()) {
+            return;
+        }
+        changed.forEach(outlet -> outlet.setBeatId(null));
+        outletRepository.saveAll(changed);
     }
 
     @Override

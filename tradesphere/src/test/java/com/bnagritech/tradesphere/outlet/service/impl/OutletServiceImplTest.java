@@ -230,6 +230,53 @@ class OutletServiceImplTest {
     }
 
     @Test
+    void releaseAllOutletsOfBeatClearsEveryOutletPointingAtIt() {
+        Outlet listed = Outlet.builder().id("id-1").outletCode("OUT-000001").beatId("BEAT-7").build();
+        Outlet notListed = Outlet.builder().id("id-2").outletCode("OUT-000002").beatId("BEAT-7").build();
+        when(outletRepository.findByBeatId("BEAT-7")).thenReturn(List.of(listed, notListed));
+
+        outletService.releaseAllOutletsOfBeat("BEAT-7");
+
+        assertNull(listed.getBeatId());
+        assertNull(notListed.getBeatId());
+        verify(outletRepository).saveAll(List.of(listed, notListed));
+    }
+
+    @Test
+    void beatLinkSweepClearsOutletsWhoseBeatNoLongerExists() {
+        Outlet orphaned = Outlet.builder().id("id-1").outletCode("OUT-000001").beatId("BEAT-GONE").build();
+        Outlet valid = Outlet.builder().id("id-2").outletCode("OUT-000002").beatId("BEAT-7").build();
+        when(beatRepository.findAll()).thenReturn(List.of(Beat.builder().beatId("BEAT-7").build()));
+        when(outletRepository.findByBeatIdNotNull()).thenReturn(List.of(orphaned, valid));
+
+        outletService.removeBeatLinksToDeletedBeats();
+
+        assertNull(orphaned.getBeatId());
+        assertEquals("BEAT-7", valid.getBeatId());
+        verify(outletRepository).saveAll(List.of(orphaned));
+    }
+
+    @Test
+    void beatLinkSweepLeavesLinksAloneWhenEveryBeatStillExists() {
+        Outlet valid = Outlet.builder().id("id-1").outletCode("OUT-000001").beatId("BEAT-7").build();
+        when(beatRepository.findAll()).thenReturn(List.of(Beat.builder().beatId("BEAT-7").build()));
+        when(outletRepository.findByBeatIdNotNull()).thenReturn(List.of(valid));
+
+        outletService.removeBeatLinksToDeletedBeats();
+
+        assertEquals("BEAT-7", valid.getBeatId());
+        verify(outletRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void beatLinkSweepFailureIsLoggedAndDoesNotStopStartup() {
+        when(beatRepository.findAll()).thenThrow(new RuntimeException("database unavailable"));
+
+        assertDoesNotThrow(() -> outletService.removeBeatLinksToDeletedBeats());
+        verify(outletRepository, never()).saveAll(any());
+    }
+
+    @Test
     void assignOutletsToBeatSetsBeatIdOnOutletsNotAlreadyInThatBeat() {
         Outlet notLinked = Outlet.builder().id("id-1").outletCode("OUT-000001").build();
         Outlet linkedElsewhere = Outlet.builder().id("id-2").outletCode("OUT-000002").beatId("BEAT-OLD").build();

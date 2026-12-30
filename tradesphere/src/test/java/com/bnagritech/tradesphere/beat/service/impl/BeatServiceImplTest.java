@@ -193,6 +193,17 @@ class BeatServiceImplTest {
     }
 
     @Test
+    void deleteBeatReleasesTheOutletsStillPointingAtIt() {
+        Beat beat = Beat.builder().beatId("BEAT-7").territoryId("TERR-1").build();
+        when(beatRepository.findByBeatId("BEAT-7")).thenReturn(Optional.of(beat));
+
+        beatService.deleteBeat("BEAT-7");
+
+        verify(outletService).releaseAllOutletsOfBeat("BEAT-7");
+        verify(beatRepository).delete(beat);
+    }
+
+    @Test
     void movingBeatToAnotherTerritoryMovesItsCodeBetweenTerritoryBeatLists() {
         Beat beat = Beat.builder().beatId("BEAT-7").territoryId("TERR-1")
                 .outletCodes(new ArrayList<>()).build();

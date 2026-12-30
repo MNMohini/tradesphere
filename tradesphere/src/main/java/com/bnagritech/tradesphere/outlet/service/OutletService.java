@@ -57,6 +57,12 @@ public interface OutletService {
     void releaseOutletsFromBeat(String beatId, Collection<String> outletRefs);
 
     /**
+     * Clears beatId on every outlet that points at this beat. Used when the beat is deleted, so no outlet keeps
+     * a link to a beat that no longer exists.
+     */
+    void releaseAllOutletsOfBeat(String beatId);
+
+    /**
      * Returns the given refs (outlet Mongo ids or outlet codes) that still belong to an outlet.
      * Used to drop refs left behind by outlets that were deleted.
      */
