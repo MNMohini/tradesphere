@@ -10,6 +10,10 @@ import com.bnagritech.tradesphere.common.util.SequenceGenerator;
 import com.bnagritech.tradesphere.distributor.model.Distributor;
 import com.bnagritech.tradesphere.distributor.repository.DistributorRepository;
 import com.bnagritech.tradesphere.order.repository.OrderRepository;
+import com.bnagritech.tradesphere.outlet.dto.CreateOutletRequest;
+import com.bnagritech.tradesphere.outlet.dto.OutletAddressDto;
+import com.bnagritech.tradesphere.outlet.dto.OutletLocationDto;
+import com.bnagritech.tradesphere.outlet.dto.OutletResponse;
 import com.bnagritech.tradesphere.outlet.dto.UpdateOutletRequest;
 import com.bnagritech.tradesphere.outlet.dto.UpdateOutletStatusRequest;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
@@ -24,6 +28,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
@@ -274,6 +279,38 @@ class OutletServiceImplTest {
 
         assertDoesNotThrow(() -> outletService.removeBeatLinksToDeletedBeats());
         verify(outletRepository, never()).saveAll(any());
+    }
+
+    // Creating an outlet: whether it waits for approval is the app.outlet.require-approval switch
+
+    @Test
+    void newOutletIsActiveAtOnceWhenApprovalIsSwitchedOff() {
+        ReflectionTestUtils.setField(outletService, "requireApproval", false);
+        when(outletRepository.save(any(Outlet.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        OutletResponse response = outletService.createOutlet(newOutletRequest(), CREATOR);
+
+        assertEquals(OutletStatus.ACTIVE, response.getStatus());
+    }
+
+    @Test
+    void newOutletWaitsForApprovalWhileTheSwitchIsOn() {
+        ReflectionTestUtils.setField(outletService, "requireApproval", true);
+        when(outletRepository.save(any(Outlet.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        OutletResponse response = outletService.createOutlet(newOutletRequest(), CREATOR);
+
+        assertEquals(OutletStatus.PENDING_APPROVAL, response.getStatus());
+    }
+
+    private static CreateOutletRequest newOutletRequest() {
+        return CreateOutletRequest.builder()
+                .name("Sharma General Store")
+                .phoneNumber("9999999999")
+                .address(OutletAddressDto.builder().address("Main Road").city("Lucknow").state("Uttar Pradesh").build())
+                .location(OutletLocationDto.builder().latitude(26.85).longitude(80.95).accuracyMeters(8.0).build())
+                .ignoreDuplicateWarning(true)
+                .build();
     }
 
     @Test
