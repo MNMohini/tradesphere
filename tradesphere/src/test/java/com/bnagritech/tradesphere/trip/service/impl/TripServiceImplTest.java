@@ -277,6 +277,188 @@ class TripServiceImplTest {
     }
 
     @Test
+    void aStationaryPhoneForAnHourAddsNoDistance() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(3600));
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // one fix a minute for an hour, wobbling up to about 16 m around the same spot, accuracy 10 m
+        List<TripPointRequest> fixes = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            double lat = 26.85 + ((i % 3) - 1) * 0.00007;
+            double lng = 80.95 + ((i % 4) - 2) * 0.00007;
+            fixes.add(point(lat, lng, 10.0, now.minusSeconds(3600 - (i + 1) * 60L), "s" + i));
+        }
+
+        TrackResponse response = service.addPoints("TR000000001",
+                trackRequest(fixes.toArray(new TripPointRequest[0])), agent);
+
+        assertEquals(60, response.getAccepted());
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+    }
+
+    @Test
+    void aSlowWalkerWithTenMetreStepsStillGetsMostOfTheWalkCounted() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(3600));
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // 20 fixes, each 10 m further east than the last: a 200 m walk
+        List<TripPointRequest> fixes = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) {
+            fixes.add(point(26.85, metresEast(26.85, 80.95, 10.0 * i), 5.0, now.minusSeconds(3600 - i * 60L), "w" + i));
+        }
+
+        service.addPoints("TR000000001", trackRequest(fixes.toArray(new TripPointRequest[0])), agent);
+
+        // Steps count in 30 m jumps from the last counted point, so the last stretch under 30 m waits for the next jump.
+        // The total is the walk less at most one 30 m step.
+        assertTrue(trip.getActualDistanceMeters() >= 170 && trip.getActualDistanceMeters() <= 200,
+                "expected about 200 m, counted " + trip.getActualDistanceMeters());
+    }
+
+    @Test
+    void aFiveKilometreWalkCountsAboutFiveKilometres() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(6000));
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // 100 fixes, each 50 m further east, one a minute: 5 km in all
+        List<TripPointRequest> fixes = new ArrayList<>();
+        for (int i = 1; i <= 100; i++) {
+            fixes.add(point(26.85, metresEast(26.85, 80.95, 50.0 * i), 5.0, now.minusSeconds(6000 - i * 60L), "k" + i));
+        }
+
+        service.addPoints("TR000000001", trackRequest(fixes.toArray(new TripPointRequest[0])), agent);
+
+        assertEquals(5000, trip.getActualDistanceMeters(), 5.0);
+    }
+
+    @Test
+    void aBatchSentTwiceIsNotCountedTwice() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        stubNextStopVisit(VisitStatus.PLANNED);
+        TrackPointsRequest batch = trackRequest(
+                point(26.85, metresEast(26.85, 80.95, 100.0), 5.0, now.minusSeconds(60), "retry-1"));
+
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        service.addPoints("TR000000001", batch, agent);
+        double afterFirstSend = trip.getActualDistanceMeters();
+        assertTrue(afterFirstSend > 90, "first send should count about 100 m, counted " + afterFirstSend);
+
+        // the phone did not get the reply and sends the same batch again: the server already has the point
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection()))
+                .thenReturn(List.of(TripPoint.builder().clientPointId("retry-1").build()));
+        TrackResponse second = service.addPoints("TR000000001", batch, agent);
+
+        assertEquals(afterFirstSend, trip.getActualDistanceMeters(), 1e-9);
+        assertEquals(1, second.getDuplicates());
+        assertEquals(0, second.getAccepted());
+    }
+
+    @Test
+    void aFixThatAddsNoDistanceLeavesTheCountedPointAlone() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+        GeoJsonPoint countedBefore = trip.getLastLocation();
+        Instant countedAtBefore = trip.getLastPointAt();
+
+        // 12 m from the counted point: too small a step to count, but it is the newest position
+        service.addPoints("TR000000001", trackRequest(
+                point(26.85, metresEast(26.85, 80.95, 12.0), 5.0, now.minusSeconds(60), "small")), agent);
+
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+        assertEquals(countedBefore, trip.getLastLocation());
+        assertEquals(countedAtBefore, trip.getLastPointAt());
+        assertEquals(10.0, trip.getLastAccuracyMeters(), 1e-9);
+        assertEquals(metresEast(26.85, 80.95, 12.0), trip.getLatestLocation().getX(), 1e-9);
+        ArgumentCaptor<List<TripPoint>> stored = listCaptor();
+        verify(tripPointRepository).saveAll(stored.capture());
+        assertFalse(stored.getValue().get(0).isUsedForDistance());
+    }
+
+    @Test
+    void theStepMustBeBiggerThanTheCombinedGpsNoise() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(600));
+        trip.setLastAccuracyMeters(40.0);
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // counted point has 40 m accuracy, new fixes have 10 m: the step must be at least 50 m
+        TrackResponse response = service.addPoints("TR000000001", trackRequest(
+                point(26.85, metresEast(26.85, 80.95, 45.0), 10.0, now.minusSeconds(120), "a"),
+                point(26.85, metresEast(26.85, 80.95, 55.0), 10.0, now.minusSeconds(60), "b")), agent);
+
+        assertEquals(2, response.getAccepted());
+        assertEquals(55, trip.getActualDistanceMeters(), 1.0);
+        ArgumentCaptor<List<TripPoint>> stored = listCaptor();
+        verify(tripPointRepository).saveAll(stored.capture());
+        assertFalse(stored.getValue().get(0).isUsedForDistance());
+        assertTrue(stored.getValue().get(1).isUsedForDistance());
+    }
+
+    @Test
+    void aFixBetween50And100MetresMovesTheLatestPositionButAddsNoDistance() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // 80 m east, but the fix is only 70 m accurate: fine for the route checks, too noisy for distance
+        service.addPoints("TR000000001", trackRequest(
+                point(26.85, metresEast(26.85, 80.95, 80.0), 70.0, now.minusSeconds(60), "loose")), agent);
+
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+        assertEquals(metresEast(26.85, 80.95, 80.0), trip.getLatestLocation().getX(), 1e-9);
+        ArgumentCaptor<List<TripPoint>> stored = listCaptor();
+        verify(tripPointRepository).saveAll(stored.capture());
+        assertFalse(stored.getValue().get(0).isUsedForDistance());
+    }
+
+    @Test
+    void theOutletCheckUsesTheNewestFixEvenWhenItAddsNoDistance() {
+        Instant now = Instant.now();
+        Trip trip = activeTrip(now.minusSeconds(600));
+        // the counted point is 110 m west of the outlet (the outlet is at 80.955)
+        GeoJsonPoint counted = new GeoJsonPoint(metresEast(26.85, 80.955, -110.0), 26.85);
+        trip.setLastLocation(counted);
+        trip.setLatestLocation(counted);
+        stubTrip(trip);
+        stubSave();
+        when(tripPointRepository.findReceivedClientPointIds(eq("TR000000001"), anyCollection())).thenReturn(List.of());
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // the new fix is 95 m from the outlet, only 15 m from the counted point
+        TrackResponse response = service.addPoints("TR000000001", trackRequest(
+                point(26.85, metresEast(26.85, 80.955, -95.0), 5.0, now.minusSeconds(60), "near")), agent);
+
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+        assertTrue(response.getNextStop().arrivalReady());
+        assertEquals(95, response.getNextStop().distanceMeters(), 2.0);
+    }
+
+    @Test
     void batchCannotBeSentToSomeoneElsesTrip() {
         Trip trip = activeTrip(Instant.now().minusSeconds(600));
         trip.setUserId("SOMEONE-ELSE");
@@ -338,6 +520,52 @@ class TripServiceImplTest {
         assertEquals(-50.0, response.getSummary().deviationPercent(), 1e-9);
         assertEquals(1, response.getSummary().outletsDone());
         assertEquals(0, response.getSummary().outletsPending());
+    }
+
+    @Test
+    void aFinalLocationShortOfTheStepRuleAddsNothing() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        // 20 m from the counted point, under the 30 m rule
+        service.end("TR000000001", EndTripRequest.builder()
+                .location(GeoPointDto.builder().latitude(26.85).longitude(metresEast(26.85, 80.95, 20.0))
+                        .accuracyMeters(5.0).build())
+                .build(), agent);
+
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
+    }
+
+    @Test
+    void aFinalStepOfThirtyMetresOrMoreWithAGoodFixIsAdded() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        service.end("TR000000001", EndTripRequest.builder()
+                .location(GeoPointDto.builder().latitude(26.85).longitude(metresEast(26.85, 80.95, 40.0))
+                        .accuracyMeters(5.0).build())
+                .build(), agent);
+
+        assertEquals(40, trip.getActualDistanceMeters(), 0.5);
+    }
+
+    @Test
+    void aFinalFixWorseThan50MetresIsNotAddedToDistance() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        service.end("TR000000001", EndTripRequest.builder()
+                .location(GeoPointDto.builder().latitude(26.85).longitude(metresEast(26.85, 80.95, 40.0))
+                        .accuracyMeters(60.0).build())
+                .build(), agent);
+
+        assertEquals(0, trip.getActualDistanceMeters(), 1e-9);
     }
 
     @Test
@@ -412,7 +640,10 @@ class TripServiceImplTest {
                 .initialDistanceMeters(1000)
                 .actualDistanceMeters(0)
                 .lastLocation(new GeoJsonPoint(80.95, 26.85))
+                .lastAccuracyMeters(10.0)
                 .lastPointAt(startedAt)
+                .latestLocation(new GeoJsonPoint(80.95, 26.85))
+                .latestPointAt(startedAt)
                 .build();
     }
 
@@ -473,6 +704,14 @@ class TripServiceImplTest {
         return RerouteRequest.builder()
                 .location(GeoPointDto.builder().latitude(26.84).longitude(80.94).accuracyMeters(10.0).build())
                 .build();
+    }
+
+    private static final double EARTH_RADIUS_M = 6_371_000.0;
+
+    /** The longitude that lies the given metres east of (lat, lng), along the same latitude. */
+    private static double metresEast(double lat, double lng, double metres) {
+        double metresPerDegree = Math.PI * EARTH_RADIUS_M / 180.0 * Math.cos(Math.toRadians(lat));
+        return lng + metres / metresPerDegree;
     }
 
     @SuppressWarnings("unchecked")

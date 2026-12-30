@@ -78,9 +78,17 @@ public class TripServiceImpl implements TripService {
     @Value("${app.trip.max-stops:25}")
     private int maxStops = 25;
 
-    // Fixes less accurate than this are not used for distance or for route checks
+    // Fixes less accurate than this are not used for route checks. Start and re-route also need a fix this good.
     @Value("${app.trip.max-accuracy-meters:100}")
     private double maxAccuracyMeters = 100.0;
+
+    // Distance only counts fixes at least this accurate; a noisier fix can look like a few metres of walking
+    @Value("${app.trip.distance-max-accuracy-meters:50}")
+    private double distanceMaxAccuracyMeters = 50.0;
+
+    // A move adds distance only if it is at least this far from the last counted point (or more, if the GPS is noisy)
+    @Value("${app.trip.min-step-meters:30}")
+    private double minStepMeters = 30.0;
 
     // Faster than this between two points is a GPS jump, not travel (42 m/s is about 150 km/h)
     @Value("${app.trip.max-speed-mps:42}")
@@ -154,7 +162,10 @@ public class TripServiceImpl implements TripService {
                 .initialDistanceMeters(result.distanceMeters())
                 .actualDistanceMeters(0)
                 .lastLocation(originPoint)
+                .lastAccuracyMeters(origin.getAccuracyMeters())
                 .lastPointAt(now)
+                .latestLocation(originPoint)
+                .latestPointAt(now)
                 .createdBy(currentUser.getId())
                 .updatedBy(currentUser.getId())
                 .build();
@@ -228,8 +239,14 @@ public class TripServiceImpl implements TripService {
         }
         pending.sort(Comparator.comparing(PendingPoint::time));
 
-        GeoJsonPoint lastLocation = trip.getLastLocation();
-        Instant lastAt = trip.getLastPointAt();
+        // Two positions are kept. The "counted" point is the last one that added distance: the next step is measured
+        // from it, and it moves only when a step is added, so a slow walker's distance is not lost. The "latest" point
+        // is the newest usable fix; the outlet check, the off-route check and the next stop use it.
+        GeoJsonPoint counted = trip.getLastLocation();
+        Instant countedAt = trip.getLastPointAt();
+        Double countedAccuracy = trip.getLastAccuracyMeters();
+        GeoJsonPoint latest = trip.getLatestLocation() != null ? trip.getLatestLocation() : trip.getLastLocation();
+        Instant latestAt = trip.getLatestPointAt() != null ? trip.getLatestPointAt() : trip.getLastPointAt();
         LatLng latestUsed = null;
         List<TripPoint> toStore = new ArrayList<>();
         int accepted = 0;
@@ -238,26 +255,37 @@ public class TripServiceImpl implements TripService {
             TripPointRequest p = pp.request();
             Instant time = pp.time();
             boolean accurate = p.getAccuracyMeters() == null || p.getAccuracyMeters() <= maxAccuracyMeters;
-            boolean inOrder = lastAt == null || !time.isBefore(lastAt);
+            boolean inOrder = latestAt == null || !time.isBefore(latestAt);
             boolean mock = Boolean.TRUE.equals(p.getIsMock());
             boolean usable = accurate && inOrder && !mock;
 
             double step = 0;
-            if (usable && lastLocation != null) {
-                step = GeoUtils.distanceMeters(lastLocation.getY(), lastLocation.getX(), p.getLatitude(), p.getLongitude());
-                double seconds = Duration.between(lastAt, time).toMillis() / 1000.0;
+            boolean addsDistance = false;
+            if (usable && counted != null) {
+                step = GeoUtils.distanceMeters(counted.getY(), counted.getX(), p.getLatitude(), p.getLongitude());
+                double seconds = Duration.between(countedAt, time).toMillis() / 1000.0;
                 if (seconds > 0 && step / seconds > maxSpeedMps) {
                     rejected++;
                     addReason(reasons, "a point jumped " + Math.round(step) + " m in " + Math.round(seconds)
                             + " s, which is not possible (GPS error)");
                     continue;
                 }
+                addsDistance = countsAsDistance(step, countedAccuracy, p.getAccuracyMeters());
+            } else if (usable) {
+                // the first usable point has nothing to measure from, so it becomes the counted point
+                addsDistance = true;
             }
+
             if (usable) {
-                trip.setActualDistanceMeters(trip.getActualDistanceMeters() + step);
-                lastLocation = point(p.getLatitude(), p.getLongitude());
-                lastAt = time;
+                latest = point(p.getLatitude(), p.getLongitude());
+                latestAt = time;
                 latestUsed = new LatLng(p.getLatitude(), p.getLongitude());
+            }
+            if (addsDistance) {
+                trip.setActualDistanceMeters(trip.getActualDistanceMeters() + step);
+                counted = point(p.getLatitude(), p.getLongitude());
+                countedAt = time;
+                countedAccuracy = p.getAccuracyMeters();
             }
             toStore.add(TripPoint.builder()
                     .tripId(trip.getTripId())
@@ -267,7 +295,7 @@ public class TripServiceImpl implements TripService {
                     .speedMps(p.getSpeedMps())
                     .headingDeg(p.getHeadingDeg())
                     .mock(mock)
-                    .usedForDistance(usable)
+                    .usedForDistance(addsDistance)
                     .recordedAt(time)
                     .receivedAt(now)
                     .clientPointId(p.getClientPointId())
@@ -281,8 +309,11 @@ public class TripServiceImpl implements TripService {
             trip.setOffRouteBatches(distanceFromRoute > offRouteThresholdMeters ? trip.getOffRouteBatches() + 1 : 0);
             trip.setOffRoute(trip.getOffRouteBatches() >= offRouteBatchesToFlag);
         }
-        trip.setLastLocation(lastLocation);
-        trip.setLastPointAt(lastAt);
+        trip.setLastLocation(counted);
+        trip.setLastPointAt(countedAt);
+        trip.setLastAccuracyMeters(countedAccuracy);
+        trip.setLatestLocation(latest);
+        trip.setLatestPointAt(latestAt);
         trip.setUpdatedBy(currentUser.getId());
 
         // The trip is saved first. Its version check stops two batches from adding the same distance twice.
@@ -296,9 +327,11 @@ public class TripServiceImpl implements TripService {
             }
         }
 
+        // The distance to the next stop is measured from the newest fix, not from the counted point
+        GeoJsonPoint here = saved.getLatestLocation() != null ? saved.getLatestLocation() : saved.getLastLocation();
         TrackResponse.NextStop nextStop = firstPendingStop(saved)
                 .map(stop -> {
-                    double distance = GeoUtils.distanceMeters(saved.getLastLocation().getY(), saved.getLastLocation().getX(),
+                    double distance = GeoUtils.distanceMeters(here.getY(), here.getX(),
                             stop.getLocation().getY(), stop.getLocation().getX());
                     return new TrackResponse.NextStop(stop.getVisitId(), stop.getSequence(), stop.getOutletName(),
                             Math.round(distance * 10.0) / 10.0, distance <= arrivalRadiusMeters);
@@ -364,18 +397,20 @@ public class TripServiceImpl implements TripService {
         Instant now = Instant.now();
         EndTripRequest body = request == null ? new EndTripRequest() : request;
 
-        // An optional last position adds the final stretch, if it is accurate and not a GPS jump
+        // An optional last position adds the final stretch under the same rules as GPS batches:
+        // accurate enough for distance, far enough from the counted point, and not a GPS jump
         GeoPointDto last = body.getLocation();
         if (last != null && trip.getLastLocation() != null && trip.getLastPointAt() != null
-                && (last.getAccuracyMeters() == null || last.getAccuracyMeters() <= maxAccuracyMeters)
                 && !now.isBefore(trip.getLastPointAt())) {
             GeoJsonPoint previous = trip.getLastLocation();
             double step = GeoUtils.distanceMeters(previous.getY(), previous.getX(), last.getLatitude(), last.getLongitude());
             double seconds = Duration.between(trip.getLastPointAt(), now).toMillis() / 1000.0;
-            if (!(seconds > 0 && step / seconds > maxSpeedMps)) {
+            boolean jump = seconds > 0 && step / seconds > maxSpeedMps;
+            if (!jump && countsAsDistance(step, trip.getLastAccuracyMeters(), last.getAccuracyMeters())) {
                 trip.setActualDistanceMeters(trip.getActualDistanceMeters() + step);
                 trip.setLastLocation(point(last.getLatitude(), last.getLongitude()));
                 trip.setLastPointAt(now);
+                trip.setLastAccuracyMeters(last.getAccuracyMeters());
             }
         }
 
@@ -403,7 +438,7 @@ public class TripServiceImpl implements TripService {
         for (Trip trip : tripRepository.findByStatusAndVisitDayLessThan(TripStatus.ACTIVE, today)) {
             try {
                 trip.setStatus(TripStatus.AUTO_CLOSED);
-                trip.setEndedAt(trip.getLastPointAt() != null ? trip.getLastPointAt() : trip.getStartedAt());
+                trip.setEndedAt(trip.getLatestPointAt() != null ? trip.getLatestPointAt() : trip.getStartedAt());
                 trip.setEndReason("AUTO_CLOSED_END_OF_DAY");
                 trip.setUpdatedBy("system");
                 tripRepository.save(trip);
@@ -639,6 +674,23 @@ public class TripServiceImpl implements TripService {
             throw badRequest(what + " is not accurate enough (" + Math.round(accuracyMeters)
                     + " m). Wait for a better GPS fix and try again.");
         }
+    }
+
+    /**
+     * A move adds distance only when the fix is accurate enough for distance (50 m) and the step is bigger than the
+     * GPS noise of the two fixes: at least 30 m, or their accuracies added together if that is more.
+     * A shorter step is not counted and the counted point stays where it was.
+     */
+    private boolean countsAsDistance(double step, Double countedAccuracy, Double accuracy) {
+        if (accuracy != null && accuracy > distanceMaxAccuracyMeters) {
+            return false;
+        }
+        double noise = orZero(countedAccuracy) + orZero(accuracy);
+        return step >= Math.max(minStepMeters, noise);
+    }
+
+    private static double orZero(Double value) {
+        return value == null ? 0 : value;
     }
 
     /** null when the time is acceptable; otherwise the reason the point is rejected. */

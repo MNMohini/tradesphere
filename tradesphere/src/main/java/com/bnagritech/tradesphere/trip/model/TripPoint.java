@@ -42,7 +42,7 @@ public class TripPoint {
     private Double speedMps;
     private Double headingDeg;
     private boolean mock;               // the phone reported a mock/spoofed location
-    private boolean usedForDistance;    // false for inaccurate or out-of-order points
+    private boolean usedForDistance;    // true only if this point added distance (see TripServiceImpl.countsAsDistance)
 
     private Instant recordedAt;         // phone time
     @Indexed(expireAfter = RETENTION_DAYS + "d")

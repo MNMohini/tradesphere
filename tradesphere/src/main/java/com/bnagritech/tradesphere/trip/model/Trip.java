@@ -67,9 +67,17 @@ public class Trip {
     private RouteSnapshot route;         // the route in use now; replaced on every re-route
     private double initialDistanceMeters; // planned distance when the trip started; never changes
 
-    private double actualDistanceMeters; // GPS distance travelled so far (accurate points only)
-    private GeoJsonPoint lastLocation;   // last accurate point, used to add the next distance
+    private double actualDistanceMeters; // GPS distance travelled so far (only steps that passed the distance rules)
+
+    // The counted point: the last fix that added distance. The next step is measured from here,
+    // and it moves only when a step is added.
+    private GeoJsonPoint lastLocation;
+    private Double lastAccuracyMeters;
     private Instant lastPointAt;
+
+    // The newest usable fix, even if it added no distance. Used for "near the outlet", off-route and next stop.
+    private GeoJsonPoint latestLocation;
+    private Instant latestPointAt;
 
     private int offRouteBatches;         // consecutive GPS batches that were off the route
     private boolean offRoute;
