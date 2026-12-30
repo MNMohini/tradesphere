@@ -45,8 +45,8 @@ public class TripPoint {
     private boolean usedForDistance;    // false for inaccurate or out-of-order points
 
     private Instant recordedAt;         // phone time
-    @Indexed(expireAfterSeconds = RETENTION_DAYS * 24 * 60 * 60)
-    private Instant receivedAt;         // server time, the TTL field
+    @Indexed(expireAfter = RETENTION_DAYS + "d")
+    private Instant receivedAt;      // server time, the TTL field
 
     private String clientPointId;       // sent by the app, unique per trip
 }
