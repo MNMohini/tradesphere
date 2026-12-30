@@ -1,0 +1,684 @@
+package com.bnagritech.tradesphere.trip.service.impl;
+
+import com.bnagritech.tradesphere.auth.model.User;
+import com.bnagritech.tradesphere.common.enums.OutletStatus;
+import com.bnagritech.tradesphere.common.enums.VisitStatus;
+import com.bnagritech.tradesphere.common.util.GeoUtils;
+import com.bnagritech.tradesphere.common.util.SequenceGenerator;
+import com.bnagritech.tradesphere.outlet.model.Outlet;
+import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
+import com.bnagritech.tradesphere.trip.dto.EndTripRequest;
+import com.bnagritech.tradesphere.trip.dto.RerouteRequest;
+import com.bnagritech.tradesphere.trip.dto.StartTripRequest;
+import com.bnagritech.tradesphere.trip.dto.TrackPointsRequest;
+import com.bnagritech.tradesphere.trip.dto.TrackResponse;
+import com.bnagritech.tradesphere.trip.dto.TripPointRequest;
+import com.bnagritech.tradesphere.trip.dto.TripResponse;
+import com.bnagritech.tradesphere.trip.model.RouteSnapshot;
+import com.bnagritech.tradesphere.trip.model.Trip;
+import com.bnagritech.tradesphere.trip.model.TripPoint;
+import com.bnagritech.tradesphere.trip.model.TripStatus;
+import com.bnagritech.tradesphere.trip.model.TripStop;
+import com.bnagritech.tradesphere.trip.repository.TripPointRepository;
+import com.bnagritech.tradesphere.trip.repository.TripRepository;
+import com.bnagritech.tradesphere.trip.routing.LatLng;
+import com.bnagritech.tradesphere.trip.routing.RouteResult;
+import com.bnagritech.tradesphere.trip.routing.RoutingException;
+import com.bnagritech.tradesphere.trip.routing.RoutingProvider;
+import com.bnagritech.tradesphere.trip.service.TripService;
+import com.bnagritech.tradesphere.trip.util.PathGeometry;
+import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
+import com.bnagritech.tradesphere.visit.model.Visit;
+import com.bnagritech.tradesphere.visit.repository.VisitRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TripServiceImpl implements TripService {
+
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final Duration MAX_CLOCK_SKEW = Duration.ofMinutes(10);
+    private static final Duration MAX_OFFLINE_AGE = Duration.ofHours(24);
+    // A point may be a little older than the start tap (the GPS fix came first); anything older is not this trip
+    private static final Duration START_TOLERANCE = Duration.ofMinutes(2);
+    private static final int MAX_REJECT_REASONS = 5;
+
+    private final TripRepository tripRepository;
+    private final TripPointRepository tripPointRepository;
+    private final VisitRepository visitRepository;
+    private final OutletRepository outletRepository;
+    private final RoutingProvider routingProvider;
+    private final SequenceGenerator sequenceGenerator;
+
+    // The trip feature is off until app.trip.enabled=true. With it off, every endpoint answers 404.
+    @Value("${app.trip.enabled:false}")
+    private boolean enabled = false;
+
+    @Value("${app.trip.max-stops:25}")
+    private int maxStops = 25;
+
+    // Fixes less accurate than this are not used for distance or for route checks
+    @Value("${app.trip.max-accuracy-meters:100}")
+    private double maxAccuracyMeters = 100.0;
+
+    // Faster than this between two points is a GPS jump, not travel (42 m/s is about 150 km/h)
+    @Value("${app.trip.max-speed-mps:42}")
+    private double maxSpeedMps = 42.0;
+
+    @Value("${app.trip.offroute-threshold-meters:100}")
+    private double offRouteThresholdMeters = 100.0;
+
+    @Value("${app.trip.offroute-consecutive-batches:3}")
+    private int offRouteBatchesToFlag = 3;
+
+    // Same radius as the outlet check-in, so "arrival ready" means the check-in will pass
+    @Value("${app.trip.arrival-radius-meters:${app.visit.checkin-radius-meters:100}}")
+    private double arrivalRadiusMeters = 100.0;
+
+    @Value("${app.routing.reroute-min-interval-seconds:120}")
+    private long rerouteMinIntervalSeconds = 120;
+
+    private record PendingPoint(TripPointRequest request, Instant time) {
+    }
+
+    // ---------------------------------------------------------------------
+    // Start
+    // ---------------------------------------------------------------------
+
+    @Override
+    public TripResponse start(StartTripRequest request, User currentUser) {
+        requireEnabled();
+        if (tripRepository.findFirstByUserIdAndStatus(currentUser.getId(), TripStatus.ACTIVE).isPresent()) {
+            throw alreadyActive();
+        }
+        GeoPointDto origin = request.getOrigin();
+        requireGoodFix(origin.getAccuracyMeters(), "Your location");
+
+        String today = LocalDate.now(IST).toString();
+        List<Visit> visits = resolveVisitsForTrip(request.getVisitIds(), currentUser, today);
+
+        List<TripStop> stops = new ArrayList<>();
+        List<LatLng> waypoints = new ArrayList<>();
+        waypoints.add(new LatLng(origin.getLatitude(), origin.getLongitude()));
+        for (Visit visit : visits) {
+            Outlet outlet = outletForVisit(visit);
+            if (outlet.getLocation() == null) {
+                throw badRequest(outlet.getName() + " has no saved location. Ask an administrator to add it before starting a trip.");
+            }
+            stops.add(TripStop.builder()
+                    .sequence(stops.size() + 1)
+                    .visitId(visit.getVisitId())
+                    .visitMongoId(visit.getId())
+                    .outletCode(outlet.getOutletCode())
+                    .outletName(outlet.getName())
+                    .location(outlet.getLocation())
+                    .build());
+            waypoints.add(toLatLng(outlet.getLocation()));
+        }
+
+        RouteResult result = calculateRoute(waypoints);
+        Instant now = Instant.now();
+        GeoJsonPoint originPoint = point(origin.getLatitude(), origin.getLongitude());
+        Trip trip = Trip.builder()
+                .tripId(String.format("TR%09d", sequenceGenerator.next("Trip")))
+                .userId(currentUser.getId())
+                .userName(currentUser.getUsername())
+                .visitDay(today)
+                .status(TripStatus.ACTIVE)
+                .origin(originPoint)
+                .originAccuracyMeters(origin.getAccuracyMeters())
+                .startedAt(now)
+                .stops(stops)
+                .route(toSnapshot(result, stops, now))
+                .initialDistanceMeters(result.distanceMeters())
+                .actualDistanceMeters(0)
+                .lastLocation(originPoint)
+                .lastPointAt(now)
+                .createdBy(currentUser.getId())
+                .updatedBy(currentUser.getId())
+                .build();
+        try {
+            trip = tripRepository.save(trip);
+        } catch (DuplicateKeyException e) {
+            // Two start taps at the same moment: the unique index lets only one through
+            throw alreadyActive();
+        }
+        log.info("Trip {} started by {} with {} stops ({} route)", trip.getTripId(), currentUser.getUsername(),
+                stops.size(), routingProvider.name());
+        return toResponse(trip);
+    }
+
+    // ---------------------------------------------------------------------
+    // Read
+    // ---------------------------------------------------------------------
+
+    @Override
+    public Optional<TripResponse> findActive(User currentUser) {
+        requireEnabled();
+        return tripRepository.findFirstByUserIdAndStatus(currentUser.getId(), TripStatus.ACTIVE).map(this::toResponse);
+    }
+
+    @Override
+    public TripResponse get(String tripId, User currentUser) {
+        requireEnabled();
+        return toResponse(loadOwnedTrip(tripId, currentUser));
+    }
+
+    // ---------------------------------------------------------------------
+    // GPS batches
+    // ---------------------------------------------------------------------
+
+    @Override
+    public TrackResponse addPoints(String tripId, TrackPointsRequest request, User currentUser) {
+        requireEnabled();
+        Trip trip = loadOwnedTrip(tripId, currentUser);
+        requireActive(trip);
+        Instant now = Instant.now();
+
+        // Points the server already has (the app retried the batch): skip them, do not count them again
+        Set<String> alreadyReceived = tripPointRepository
+                .findReceivedClientPointIds(trip.getTripId(), request.getPoints().stream()
+                        .map(TripPointRequest::getClientPointId).toList())
+                .stream()
+                .map(TripPoint::getClientPointId)
+                .collect(Collectors.toSet());
+
+        int duplicates = 0;
+        int rejected = 0;
+        List<String> reasons = new ArrayList<>();
+        Set<String> seenInBatch = new HashSet<>();
+        List<PendingPoint> pending = new ArrayList<>();
+        for (TripPointRequest p : request.getPoints()) {
+            if (alreadyReceived.contains(p.getClientPointId()) || !seenInBatch.add(p.getClientPointId())) {
+                duplicates++;
+                continue;
+            }
+            String problem = timeProblem(p.getRecordedAt(), now);
+            Instant time = p.getRecordedAt() == null ? now : p.getRecordedAt();
+            if (problem == null && time.isBefore(trip.getStartedAt().minus(START_TOLERANCE))) {
+                problem = "a point was recorded before the trip started";
+            }
+            if (problem != null) {
+                rejected++;
+                addReason(reasons, problem);
+                continue;
+            }
+            pending.add(new PendingPoint(p, time));
+        }
+        pending.sort(Comparator.comparing(PendingPoint::time));
+
+        GeoJsonPoint lastLocation = trip.getLastLocation();
+        Instant lastAt = trip.getLastPointAt();
+        LatLng latestUsed = null;
+        List<TripPoint> toStore = new ArrayList<>();
+        int accepted = 0;
+
+        for (PendingPoint pp : pending) {
+            TripPointRequest p = pp.request();
+            Instant time = pp.time();
+            boolean accurate = p.getAccuracyMeters() == null || p.getAccuracyMeters() <= maxAccuracyMeters;
+            boolean inOrder = lastAt == null || !time.isBefore(lastAt);
+            boolean mock = Boolean.TRUE.equals(p.getIsMock());
+            boolean usable = accurate && inOrder && !mock;
+
+            double step = 0;
+            if (usable && lastLocation != null) {
+                step = GeoUtils.distanceMeters(lastLocation.getY(), lastLocation.getX(), p.getLatitude(), p.getLongitude());
+                double seconds = Duration.between(lastAt, time).toMillis() / 1000.0;
+                if (seconds > 0 && step / seconds > maxSpeedMps) {
+                    rejected++;
+                    addReason(reasons, "a point jumped " + Math.round(step) + " m in " + Math.round(seconds)
+                            + " s, which is not possible (GPS error)");
+                    continue;
+                }
+            }
+            if (usable) {
+                trip.setActualDistanceMeters(trip.getActualDistanceMeters() + step);
+                lastLocation = point(p.getLatitude(), p.getLongitude());
+                lastAt = time;
+                latestUsed = new LatLng(p.getLatitude(), p.getLongitude());
+            }
+            toStore.add(TripPoint.builder()
+                    .tripId(trip.getTripId())
+                    .userId(trip.getUserId())
+                    .location(point(p.getLatitude(), p.getLongitude()))
+                    .accuracyMeters(p.getAccuracyMeters())
+                    .speedMps(p.getSpeedMps())
+                    .headingDeg(p.getHeadingDeg())
+                    .mock(mock)
+                    .usedForDistance(usable)
+                    .recordedAt(time)
+                    .receivedAt(now)
+                    .clientPointId(p.getClientPointId())
+                    .build());
+            accepted++;
+        }
+
+        Double distanceFromRoute = null;
+        if (latestUsed != null && trip.getRoute() != null) {
+            distanceFromRoute = PathGeometry.distanceToPathMeters(latestUsed, toLatLngs(trip.getRoute().getPath()));
+            trip.setOffRouteBatches(distanceFromRoute > offRouteThresholdMeters ? trip.getOffRouteBatches() + 1 : 0);
+            trip.setOffRoute(trip.getOffRouteBatches() >= offRouteBatchesToFlag);
+        }
+        trip.setLastLocation(lastLocation);
+        trip.setLastPointAt(lastAt);
+        trip.setUpdatedBy(currentUser.getId());
+
+        // The trip is saved first. Its version check stops two batches from adding the same distance twice.
+        Trip saved = tripRepository.save(trip);
+        if (!toStore.isEmpty()) {
+            try {
+                tripPointRepository.saveAll(toStore);
+            } catch (DuplicateKeyException e) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Some of these points were already received. Send the batch again.");
+            }
+        }
+
+        TrackResponse.NextStop nextStop = firstPendingStop(saved)
+                .map(stop -> {
+                    double distance = GeoUtils.distanceMeters(saved.getLastLocation().getY(), saved.getLastLocation().getX(),
+                            stop.getLocation().getY(), stop.getLocation().getX());
+                    return new TrackResponse.NextStop(stop.getVisitId(), stop.getSequence(), stop.getOutletName(),
+                            Math.round(distance * 10.0) / 10.0, distance <= arrivalRadiusMeters);
+                })
+                .orElse(null);
+
+        return TrackResponse.builder()
+                .accepted(accepted)
+                .duplicates(duplicates)
+                .rejected(rejected)
+                .rejectedReasons(reasons)
+                .offRoute(saved.isOffRoute())
+                .distanceFromRouteMeters(distanceFromRoute == null ? null : Math.round(distanceFromRoute * 10.0) / 10.0)
+                .actualDistanceMeters(Math.round(saved.getActualDistanceMeters() * 10.0) / 10.0)
+                .nextStop(nextStop)
+                .build();
+    }
+
+    // ---------------------------------------------------------------------
+    // Re-route and end
+    // ---------------------------------------------------------------------
+
+    @Override
+    public TripResponse reroute(String tripId, RerouteRequest request, User currentUser) {
+        requireEnabled();
+        Trip trip = loadOwnedTrip(tripId, currentUser);
+        requireActive(trip);
+        Instant now = Instant.now();
+
+        if (trip.getLastRerouteAt() != null) {
+            long wait = rerouteMinIntervalSeconds - Duration.between(trip.getLastRerouteAt(), now).getSeconds();
+            if (wait > 0) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "The route was recalculated a moment ago. Try again in " + wait + " seconds.");
+            }
+        }
+        GeoPointDto current = request.getLocation();
+        requireGoodFix(current.getAccuracyMeters(), "Your location");
+
+        List<TripStop> remaining = pendingStops(trip);
+        if (remaining.isEmpty()) {
+            throw badRequest("No outlets are left on this trip to route to.");
+        }
+        List<LatLng> waypoints = new ArrayList<>();
+        waypoints.add(new LatLng(current.getLatitude(), current.getLongitude()));
+        remaining.forEach(stop -> waypoints.add(toLatLng(stop.getLocation())));
+
+        RouteResult result = calculateRoute(waypoints);
+        trip.setRoute(toSnapshot(result, remaining, now));
+        trip.setRerouteCount(trip.getRerouteCount() + 1);
+        trip.setLastRerouteAt(now);
+        trip.setOffRouteBatches(0);
+        trip.setOffRoute(false);
+        trip.setUpdatedBy(currentUser.getId());
+        return toResponse(tripRepository.save(trip));
+    }
+
+    @Override
+    public TripResponse end(String tripId, EndTripRequest request, User currentUser) {
+        requireEnabled();
+        Trip trip = loadOwnedTrip(tripId, currentUser);
+        requireActive(trip);
+        Instant now = Instant.now();
+        EndTripRequest body = request == null ? new EndTripRequest() : request;
+
+        // An optional last position adds the final stretch, if it is accurate and not a GPS jump
+        GeoPointDto last = body.getLocation();
+        if (last != null && trip.getLastLocation() != null && trip.getLastPointAt() != null
+                && (last.getAccuracyMeters() == null || last.getAccuracyMeters() <= maxAccuracyMeters)
+                && !now.isBefore(trip.getLastPointAt())) {
+            GeoJsonPoint previous = trip.getLastLocation();
+            double step = GeoUtils.distanceMeters(previous.getY(), previous.getX(), last.getLatitude(), last.getLongitude());
+            double seconds = Duration.between(trip.getLastPointAt(), now).toMillis() / 1000.0;
+            if (!(seconds > 0 && step / seconds > maxSpeedMps)) {
+                trip.setActualDistanceMeters(trip.getActualDistanceMeters() + step);
+                trip.setLastLocation(point(last.getLatitude(), last.getLongitude()));
+                trip.setLastPointAt(now);
+            }
+        }
+
+        trip.setStatus(TripStatus.ENDED);
+        trip.setEndedAt(now);
+        trip.setEndReason(blankToNull(body.getReason()) == null ? "MANUAL" : body.getReason().trim());
+        trip.setUpdatedBy(currentUser.getId());
+        Trip saved = tripRepository.save(trip);
+        log.info("Trip {} ended: {} m travelled, {} re-routes", saved.getTripId(),
+                Math.round(saved.getActualDistanceMeters()), saved.getRerouteCount());
+        return toResponse(saved);
+    }
+
+    // ---------------------------------------------------------------------
+    // Nightly job
+    // ---------------------------------------------------------------------
+
+    @Override
+    public int closeStaleTrips() {
+        if (!enabled) {
+            return 0;
+        }
+        String today = LocalDate.now(IST).toString();
+        int closed = 0;
+        for (Trip trip : tripRepository.findByStatusAndVisitDayLessThan(TripStatus.ACTIVE, today)) {
+            try {
+                trip.setStatus(TripStatus.AUTO_CLOSED);
+                trip.setEndedAt(trip.getLastPointAt() != null ? trip.getLastPointAt() : trip.getStartedAt());
+                trip.setEndReason("AUTO_CLOSED_END_OF_DAY");
+                trip.setUpdatedBy("system");
+                tripRepository.save(trip);
+                closed++;
+            } catch (OptimisticLockingFailureException e) {
+                log.info("Trip {} changed while it was being closed; skipped", trip.getTripId());
+            }
+        }
+        return closed;
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers: visits and outlets
+    // ---------------------------------------------------------------------
+
+    private List<Visit> resolveVisitsForTrip(List<String> visitIds, User user, String today) {
+        List<Visit> visits = new ArrayList<>();
+        if (visitIds == null || visitIds.isEmpty()) {
+            // Default: today's planned visits, in the order they were planned
+            visits.addAll(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc(user.getId(), today).stream()
+                    .filter(v -> v.getStatus() == VisitStatus.PLANNED)
+                    .toList());
+        } else {
+            Set<String> seen = new HashSet<>();
+            for (String ref : visitIds) {
+                String key = ref.trim();
+                if (!seen.add(key)) {
+                    throw badRequest("Visit " + key + " is listed more than once");
+                }
+                Visit visit = findVisit(key)
+                        .filter(v -> user.getId().equals(v.getUserId()))
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Visit not found: " + key));
+                if (visit.getStatus() != VisitStatus.PLANNED) {
+                    throw badRequest("Visit " + key + " is " + visit.getStatus() + ". Only planned visits can go on a trip.");
+                }
+                if (!today.equals(visit.getVisitDay())) {
+                    throw badRequest("Visit " + key + " is for " + visit.getVisitDay() + ". A trip can use only today's visits.");
+                }
+                visits.add(visit);
+            }
+        }
+        if (visits.isEmpty()) {
+            throw badRequest("You have no planned visits for today. Plan visits first.");
+        }
+        if (visits.size() > maxStops) {
+            throw badRequest("A trip can have at most " + maxStops + " outlets. Split the visits into two trips.");
+        }
+        return visits;
+    }
+
+    private Optional<Visit> findVisit(String key) {
+        return visitRepository.findByVisitId(key).or(() -> visitRepository.findById(key));
+    }
+
+    private Outlet outletForVisit(Visit visit) {
+        String ref = visit.getOutletCodes() == null || visit.getOutletCodes().isEmpty()
+                ? null : visit.getOutletCodes().get(0);
+        if (ref == null) {
+            throw badRequest("Visit " + visit.getVisitId() + " has no outlet");
+        }
+        Outlet outlet = outletRepository.findById(ref)
+                .or(() -> outletRepository.findByOutletCode(ref))
+                .orElseThrow(() -> badRequest("The outlet for visit " + visit.getVisitId() + " was not found"));
+        if (outlet.getStatus() != OutletStatus.ACTIVE) {
+            throw badRequest(outlet.getName() + " is not active, so it cannot be on a trip");
+        }
+        return outlet;
+    }
+
+    /** Stops still PENDING, in route order. A stop is pending while its visit is still PLANNED. */
+    private List<TripStop> pendingStops(Trip trip) {
+        return trip.getStops().stream()
+                .filter(stop -> "PENDING".equals(stopStatus(stop)))
+                .toList();
+    }
+
+    private Optional<TripStop> firstPendingStop(Trip trip) {
+        return trip.getStops().stream()
+                .filter(stop -> "PENDING".equals(stopStatus(stop)))
+                .findFirst();
+    }
+
+    /** Reads the visit's current status and maps it to the stop status the app shows. */
+    private String stopStatus(TripStop stop) {
+        if (stop.getVisitMongoId() == null) {
+            return "UNKNOWN";
+        }
+        return visitRepository.findById(stop.getVisitMongoId())
+                .map(visit -> toStopStatus(visit.getStatus()))
+                .orElse("UNKNOWN");
+    }
+
+    private static String toStopStatus(VisitStatus status) {
+        if (status == null) {
+            return "UNKNOWN";
+        }
+        return switch (status) {
+            case PLANNED -> "PENDING";
+            case IN_PROGRESS -> "ARRIVED";
+            case COMPLETED -> "DONE";
+            case MISSED -> "MISSED";
+            case CANCELLED -> "CANCELLED";
+            default -> "UNKNOWN";
+        };
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers: routing
+    // ---------------------------------------------------------------------
+
+    private RouteResult calculateRoute(List<LatLng> waypoints) {
+        try {
+            return routingProvider.route(waypoints);
+        } catch (RoutingException e) {
+            log.warn("Routing with {} failed: {}", routingProvider.name(), e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "The route could not be calculated right now. Try again in a moment.");
+        }
+    }
+
+    private RouteSnapshot toSnapshot(RouteResult result, List<TripStop> stops, Instant now) {
+        List<RouteSnapshot.Leg> legs = new ArrayList<>();
+        for (int i = 0; i < result.legs().size(); i++) {
+            RouteResult.Leg leg = result.legs().get(i);
+            String toVisitId = i < stops.size() ? stops.get(i).getVisitId() : null;
+            legs.add(new RouteSnapshot.Leg(toVisitId, leg.distanceMeters(), leg.durationSeconds()));
+        }
+        List<RouteSnapshot.PathPoint> path = result.path().stream()
+                .map(p -> new RouteSnapshot.PathPoint(p.latitude(), p.longitude()))
+                .collect(Collectors.toCollection(ArrayList::new));
+        return RouteSnapshot.builder()
+                .provider(result.provider())
+                .distanceMeters(result.distanceMeters())
+                .durationSeconds(result.durationSeconds())
+                .calculatedAt(now)
+                .path(path)
+                .legs(legs)
+                .build();
+    }
+
+    private static List<LatLng> toLatLngs(List<RouteSnapshot.PathPoint> path) {
+        return path == null ? List.of() : path.stream()
+                .map(p -> new LatLng(p.getLatitude(), p.getLongitude()))
+                .toList();
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers: responses and guards
+    // ---------------------------------------------------------------------
+
+    private TripResponse toResponse(Trip trip) {
+        List<TripResponse.Stop> stops = new ArrayList<>();
+        int done = 0;
+        int pending = 0;
+        String nextVisitId = null;
+        for (TripStop stop : trip.getStops()) {
+            String status = stopStatus(stop);
+            stops.add(new TripResponse.Stop(stop.getSequence(), stop.getVisitId(), stop.getOutletCode(),
+                    stop.getOutletName(), stop.getLocation().getY(), stop.getLocation().getX(), status));
+            if ("DONE".equals(status)) {
+                done++;
+            }
+            if ("PENDING".equals(status)) {
+                pending++;
+                if (nextVisitId == null) {
+                    nextVisitId = stop.getVisitId();
+                }
+            }
+        }
+
+        TripResponse.Route route = null;
+        RouteSnapshot snapshot = trip.getRoute();
+        if (snapshot != null) {
+            List<TripResponse.Point> path = snapshot.getPath() == null ? List.of() : snapshot.getPath().stream()
+                    .map(p -> new TripResponse.Point(p.getLatitude(), p.getLongitude()))
+                    .toList();
+            List<TripResponse.Leg> legs = snapshot.getLegs() == null ? List.of() : snapshot.getLegs().stream()
+                    .map(l -> new TripResponse.Leg(l.getToVisitId(), l.getDistanceMeters(), l.getDurationSeconds()))
+                    .toList();
+            route = new TripResponse.Route(snapshot.getProvider(), snapshot.getDistanceMeters(),
+                    snapshot.getDurationSeconds(), snapshot.getCalculatedAt(), trip.getRerouteCount(), path, legs);
+        }
+
+        TripResponse.Summary summary = null;
+        if (trip.getStatus() != TripStatus.ACTIVE) {
+            Double deviation = trip.getInitialDistanceMeters() > 0
+                    ? Math.round((trip.getActualDistanceMeters() - trip.getInitialDistanceMeters())
+                    / trip.getInitialDistanceMeters() * 1000.0) / 10.0
+                    : null;
+            summary = new TripResponse.Summary(trip.getInitialDistanceMeters(), trip.getActualDistanceMeters(),
+                    deviation, done, pending, trip.getRerouteCount());
+        }
+
+        return TripResponse.builder()
+                .tripId(trip.getTripId())
+                .status(trip.getStatus())
+                .visitDay(trip.getVisitDay())
+                .startedAt(trip.getStartedAt())
+                .endedAt(trip.getEndedAt())
+                .endReason(trip.getEndReason())
+                .origin(trip.getOrigin() == null ? null
+                        : new TripResponse.Point(trip.getOrigin().getY(), trip.getOrigin().getX()))
+                .stops(stops)
+                .route(route)
+                .actualDistanceMeters(Math.round(trip.getActualDistanceMeters() * 10.0) / 10.0)
+                .offRoute(trip.isOffRoute())
+                .nextVisitId(nextVisitId)
+                .summary(summary)
+                .build();
+    }
+
+    private Trip loadOwnedTrip(String tripId, User user) {
+        return tripRepository.findByTripId(tripId).or(() -> tripRepository.findById(tripId))
+                .filter(t -> user.getId().equals(t.getUserId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found: " + tripId));
+    }
+
+    private void requireActive(Trip trip) {
+        if (trip.getStatus() != TripStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This trip has already ended (" + trip.getStatus() + ").");
+        }
+    }
+
+    private void requireEnabled() {
+        if (!enabled) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip tracking is not enabled on this server");
+        }
+    }
+
+    private void requireGoodFix(Double accuracyMeters, String what) {
+        if (accuracyMeters != null && accuracyMeters > maxAccuracyMeters) {
+            throw badRequest(what + " is not accurate enough (" + Math.round(accuracyMeters)
+                    + " m). Wait for a better GPS fix and try again.");
+        }
+    }
+
+    /** null when the time is acceptable; otherwise the reason the point is rejected. */
+    private static String timeProblem(Instant recordedAt, Instant now) {
+        if (recordedAt == null) {
+            return null;
+        }
+        if (recordedAt.isAfter(now.plus(MAX_CLOCK_SKEW))) {
+            return "a point time is in the future (check the phone clock)";
+        }
+        if (recordedAt.isBefore(now.minus(MAX_OFFLINE_AGE))) {
+            return "a point is older than " + MAX_OFFLINE_AGE.toHours() + " hours";
+        }
+        return null;
+    }
+
+    private static void addReason(List<String> reasons, String reason) {
+        if (reasons.size() < MAX_REJECT_REASONS && !reasons.contains(reason)) {
+            reasons.add(reason);
+        }
+    }
+
+    private static GeoJsonPoint point(double latitude, double longitude) {
+        return new GeoJsonPoint(longitude, latitude);
+    }
+
+    private static LatLng toLatLng(GeoJsonPoint point) {
+        return new LatLng(point.getY(), point.getX());
+    }
+
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private static ResponseStatusException alreadyActive() {
+        return new ResponseStatusException(HttpStatus.CONFLICT,
+                "You already have a trip in progress. Resume it, or end it before starting another.");
+    }
+}
