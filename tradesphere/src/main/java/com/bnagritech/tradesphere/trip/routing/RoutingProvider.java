@@ -18,4 +18,12 @@ public interface RoutingProvider {
      * @throws RoutingException when the provider cannot route (unreachable, no road, bad key, bad response)
      */
     RouteResult route(List<LatLng> waypoints);
+
+    /**
+     * Road distances in meters between all points: result[i][j] is from point i to point j, and infinity when
+     * there is no road. Point 0 is the start. Nobody drives back to it, so the values of column 0 are not used.
+     *
+     * @throws RoutingException when the provider cannot answer
+     */
+    double[][] distances(List<LatLng> points);
 }

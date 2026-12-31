@@ -2,6 +2,7 @@ package com.bnagritech.tradesphere.trip.routing;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -69,6 +70,38 @@ class RoutingProvidersParseTest {
     @Test
     void googleEmptyRouteIsAnError() {
         assertThrows(RoutingException.class, () -> GoogleRoutingProvider.parse("{}"));
+    }
+
+    @Test
+    void osrmDistancesAreReadAndNullMeansNoRoad() {
+        String body = "{\"code\":\"Ok\",\"distances\":[[0,120.5],[null,0]]}";
+
+        double[][] distances = OsrmRoutingProvider.parseDistances(body, 2);
+
+        assertEquals(120.5, distances[0][1], 1e-9);
+        assertEquals(Double.POSITIVE_INFINITY, distances[1][0]);
+        assertThrows(RoutingException.class, () -> OsrmRoutingProvider.parseDistances("{\"code\":\"NoTable\"}", 2));
+    }
+
+    @Test
+    void googleMatrixIsReadIntoTheRightPairs() {
+        double[][] distances = new double[4][4];
+        for (double[] row : distances) {
+            Arrays.fill(row, Double.POSITIVE_INFINITY);
+        }
+        // The second request of a big trip: its first origin is point 2. Zero indexes may be left out.
+        String body = """
+                [{"destinationIndex":1,"status":{},"distanceMeters":822,"condition":"ROUTE_EXISTS"},
+                 {"originIndex":1,"destinationIndex":0,"status":{},"distanceMeters":2919,"condition":"ROUTE_EXISTS"},
+                 {"originIndex":1,"destinationIndex":1,"status":{},"condition":"ROUTE_NOT_FOUND"}]
+                """;
+
+        GoogleRoutingProvider.readDistances(body, 2, distances);
+
+        assertEquals(822, distances[2][2], 1e-9);
+        assertEquals(2919, distances[3][1], 1e-9);
+        assertEquals(Double.POSITIVE_INFINITY, distances[3][2]);
+        assertThrows(RoutingException.class, () -> GoogleRoutingProvider.readDistances("{\"error\":{}}", 0, distances));
     }
 
     @Test

@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 
 /**
  * Routing with a self-hosted OSRM server (OpenStreetMap data). No cost per call.
- * Endpoint used: GET {base}/route/v1/{profile}/{lng,lat;lng,lat;...}
+ * Endpoints used: GET {base}/route/v1/{profile}/{lng,lat;lng,lat;...} and /table/v1/ for the distances
  * Created by TripRoutingConfig when app.routing.provider is OSRM (the default).
  */
 public class OsrmRoutingProvider implements RoutingProvider {
@@ -39,19 +39,49 @@ public class OsrmRoutingProvider implements RoutingProvider {
         if (waypoints.size() < 2) {
             throw new RoutingException("At least two waypoints are needed");
         }
+        return parse(get("/route/v1/", waypoints, "?overview=full&geometries=polyline6&steps=false"));
+    }
+
+    @Override
+    public double[][] distances(List<LatLng> points) {
+        return parseDistances(get("/table/v1/", points, "?annotations=distance"), points.size());
+    }
+
+    private String get(String service, List<LatLng> points, String options) {
         // OSRM takes longitude first
-        String coordinates = waypoints.stream()
+        String coordinates = points.stream()
                 .map(p -> p.longitude() + "," + p.latitude())
                 .collect(Collectors.joining(";"));
-        String url = baseUrl + "/route/v1/" + profile + "/" + coordinates
-                + "?overview=full&geometries=polyline6&steps=false";
-        String body;
         try {
-            body = restClient.get().uri(url).retrieve().body(String.class);
+            return restClient.get().uri(baseUrl + service + profile + "/" + coordinates + options)
+                    .retrieve().body(String.class);
         } catch (RestClientException e) {
             throw new RoutingException("OSRM request failed: " + e.getMessage(), e);
         }
-        return parse(body);
+    }
+
+    /** Reads an OSRM /table response. Package-private so it can be tested without a server. */
+    static double[][] parseDistances(String body, int size) {
+        if (body == null || body.isBlank()) {
+            throw new RoutingException("OSRM returned an empty response");
+        }
+        try {
+            JsonNode root = JSON.readTree(body);
+            JsonNode rows = root.path("distances");
+            if (!"Ok".equals(root.path("code").asText()) || rows.size() != size) {
+                throw new RoutingException("OSRM gave no distances: " + root.path("code").asText());
+            }
+            double[][] distances = new double[size][size];
+            for (int i = 0; i < size; i++) {
+                for (int j = 0; j < size; j++) {
+                    // null = no road between the two
+                    distances[i][j] = rows.path(i).path(j).asDouble(Double.POSITIVE_INFINITY);
+                }
+            }
+            return distances;
+        } catch (JsonProcessingException e) {
+            throw new RoutingException("OSRM response could not be read", e);
+        }
     }
 
     /** Reads an OSRM /route response. Package-private so it can be tested without a server. */

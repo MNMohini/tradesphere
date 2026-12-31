@@ -15,6 +15,7 @@ import com.bnagritech.tradesphere.order.repository.OrderRepository;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
+import com.bnagritech.tradesphere.trip.service.TripOrderGuard;
 import com.bnagritech.tradesphere.visit.dto.AddTrackPointsRequest;
 import com.bnagritech.tradesphere.visit.dto.CancelVisitRequest;
 import com.bnagritech.tradesphere.visit.dto.CheckInRequest;
@@ -123,6 +124,7 @@ public class VisitServiceImpl implements VisitService {
     private final BeatRepository beatRepository;
     private final ImageKitService imageKitService;
     private final SequenceGenerator sequenceGenerator;
+    private final TripOrderGuard tripOrderGuard;
 
     // A check-in without a photo is rejected.
     @Value("${app.visit.require-checkin-photo:true}")
@@ -330,6 +332,8 @@ public class VisitServiceImpl implements VisitService {
         if (target == null && visit.getOutletCodes() != null && !visit.getOutletCodes().isEmpty()) {
             throw badRequest("Visit " + visit.getVisitId() + " belongs to a different outlet");
         }
+        // On a running trip the outlets are visited in the order of the route
+        tripOrderGuard.requireNextStop(visit);
 
         if (target == null) {
             target = addOutlet(visit, outletCode, false, request.getBeatId(), outlet);

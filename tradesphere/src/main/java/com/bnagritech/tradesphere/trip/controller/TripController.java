@@ -3,6 +3,7 @@ package com.bnagritech.tradesphere.trip.controller;
 import com.bnagritech.tradesphere.auth.model.User;
 import com.bnagritech.tradesphere.trip.dto.EndTripRequest;
 import com.bnagritech.tradesphere.trip.dto.RerouteRequest;
+import com.bnagritech.tradesphere.trip.dto.SkipStopRequest;
 import com.bnagritech.tradesphere.trip.dto.StartTripRequest;
 import com.bnagritech.tradesphere.trip.dto.TrackPointsRequest;
 import com.bnagritech.tradesphere.trip.dto.TrackResponse;
@@ -30,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
  *  GET  /api/trips/{tripId}              full state: stops, route, progress
  *  POST /api/trips/{tripId}/track        a batch of GPS points (max 100)
  *  POST /api/trips/{tripId}/reroute      new route from the current position through the pending outlets
+ *  POST /api/trips/{tripId}/skip         skip the next outlet with a reason; returns the new route
  *  POST /api/trips/{tripId}/end          end the trip; returns the distance summary
  */
 @RestController
@@ -39,7 +41,7 @@ public class TripController {
 
     private final TripService tripService;
 
-    /** { "origin": { "latitude": 26.85, "longitude": 80.95, "accuracyMeters": 12 }, "visitIds": ["VI000000012"] } */
+    /** { "origin": { "latitude": 26.85, "longitude": 80.95, "accuracyMeters": 12 } } */
     @PostMapping("/start")
     public ResponseEntity<TripResponse> start(
             @Valid @RequestBody StartTripRequest request,
@@ -77,6 +79,15 @@ public class TripController {
             @Valid @RequestBody RerouteRequest request,
             @AuthenticationPrincipal User currentUser) {
         return ResponseEntity.ok(tripService.reroute(tripId, request, currentUser));
+    }
+
+    /** { "visitId": "VI000000012", "reason": "Road is closed", "location": { "latitude": 26.86, "longitude": 80.94 } } */
+    @PostMapping("/{tripId}/skip")
+    public ResponseEntity<TripResponse> skip(
+            @PathVariable String tripId,
+            @Valid @RequestBody SkipStopRequest request,
+            @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(tripService.skip(tripId, request, currentUser));
     }
 
     /** Body is optional. { "location": {...}, "reason": "Last outlet done" } */

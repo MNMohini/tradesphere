@@ -65,6 +65,8 @@ public class Trip {
     private List<TripStop> stops = new ArrayList<>();
 
     private RouteSnapshot route;         // the route in use now; replaced on every re-route
+    @Builder.Default
+    private List<RouteChange> routeHistory = new ArrayList<>();   // every route of this trip, the first one included
     private double initialDistanceMeters; // planned distance when the trip started; never changes
 
     private double actualDistanceMeters; // GPS distance travelled so far (only steps that passed the distance rules)

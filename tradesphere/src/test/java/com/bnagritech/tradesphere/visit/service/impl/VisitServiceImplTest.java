@@ -14,6 +14,7 @@ import com.bnagritech.tradesphere.common.util.SequenceGenerator;
 import com.bnagritech.tradesphere.imagekit.service.ImageKitService;
 import com.bnagritech.tradesphere.imagekit.dto.MediaRef;
 import com.bnagritech.tradesphere.order.repository.OrderRepository;
+import com.bnagritech.tradesphere.trip.service.TripOrderGuard;
 import com.bnagritech.tradesphere.visit.dto.CheckInRequest;
 import com.bnagritech.tradesphere.visit.dto.CheckOutRequest;
 import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
@@ -33,6 +34,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -53,6 +55,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -81,6 +84,9 @@ class VisitServiceImplTest {
 
     @Mock
     private SequenceGenerator sequenceGenerator;
+
+    @Mock
+    private TripOrderGuard tripOrderGuard;
 
     @InjectMocks
     private VisitServiceImpl visitService;
@@ -391,6 +397,29 @@ class VisitServiceImplTest {
                 .build();
 
         assertThrows(ResponseStatusException.class, () -> visitService.checkIn(request, user));
+    }
+
+    @Test
+    void checkInIsRefusedWhenAnotherOutletOfTheTripIsNext() {
+        User user = fieldUser();
+        Visit visit = Visit.builder().id("visit-id").visitId("VI000000010").userId(user.getId())
+                .visitDay(LocalDate.now(ZoneId.of("Asia/Kolkata")).toString())
+                .status(VisitStatus.PLANNED)
+                .outletCodes(new ArrayList<>(List.of("OUT-101")))
+                .outletVisits(new ArrayList<>(List.of(VisitOutlet.builder()
+                        .outletCode("OUT-101").status(VisitStatus.PLANNED).build())))
+                .build();
+        when(outletRepository.findById("OUT-101")).thenReturn(Optional.of(Outlet.builder()
+                .id("outlet-id-1").outletCode("OUT-101").status(OutletStatus.ACTIVE).build()));
+        when(visitRepository.findByVisitId("VI000000010")).thenReturn(Optional.of(visit));
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "another outlet is next"))
+                .when(tripOrderGuard).requireNextStop(visit);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> visitService.checkIn(
+                CheckInRequest.builder().visitId("VI000000010").outletCode("OUT-101").build(), user));
+
+        assertEquals("another outlet is next", e.getReason());
+        assertEquals(VisitStatus.PLANNED, visit.getStatus());
     }
 
     @Test

@@ -9,11 +9,13 @@ import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.trip.dto.EndTripRequest;
 import com.bnagritech.tradesphere.trip.dto.RerouteRequest;
+import com.bnagritech.tradesphere.trip.dto.SkipStopRequest;
 import com.bnagritech.tradesphere.trip.dto.StartTripRequest;
 import com.bnagritech.tradesphere.trip.dto.TrackPointsRequest;
 import com.bnagritech.tradesphere.trip.dto.TrackResponse;
 import com.bnagritech.tradesphere.trip.dto.TripPointRequest;
 import com.bnagritech.tradesphere.trip.dto.TripResponse;
+import com.bnagritech.tradesphere.trip.model.RouteChange;
 import com.bnagritech.tradesphere.trip.model.RouteSnapshot;
 import com.bnagritech.tradesphere.trip.model.Trip;
 import com.bnagritech.tradesphere.trip.model.TripPoint;
@@ -22,14 +24,17 @@ import com.bnagritech.tradesphere.trip.model.TripStop;
 import com.bnagritech.tradesphere.trip.repository.TripPointRepository;
 import com.bnagritech.tradesphere.trip.repository.TripRepository;
 import com.bnagritech.tradesphere.trip.routing.LatLng;
+import com.bnagritech.tradesphere.trip.routing.RouteOptimizer;
 import com.bnagritech.tradesphere.trip.routing.RouteResult;
 import com.bnagritech.tradesphere.trip.routing.RoutingException;
 import com.bnagritech.tradesphere.trip.routing.RoutingProvider;
 import com.bnagritech.tradesphere.trip.service.TripService;
 import com.bnagritech.tradesphere.trip.util.PathGeometry;
+import com.bnagritech.tradesphere.visit.dto.CancelVisitRequest;
 import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
 import com.bnagritech.tradesphere.visit.model.Visit;
 import com.bnagritech.tradesphere.visit.repository.VisitRepository;
+import com.bnagritech.tradesphere.visit.service.VisitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -70,6 +75,7 @@ public class TripServiceImpl implements TripService {
     private final OutletRepository outletRepository;
     private final RoutingProvider routingProvider;
     private final SequenceGenerator sequenceGenerator;
+    private final VisitService visitService;
 
     // The trip feature is off until app.trip.enabled=true. With it off, every endpoint answers 404.
     @Value("${app.trip.enabled:false}")
@@ -110,6 +116,10 @@ public class TripServiceImpl implements TripService {
     private record PendingPoint(TripPointRequest request, Instant time) {
     }
 
+    /** The stops in the order to visit them, and the road route through them. */
+    private record PlannedRoute(List<TripStop> stops, RouteResult result, RouteChange.OrderBasis orderBasis) {
+    }
+
     // ---------------------------------------------------------------------
     // Start
     // ---------------------------------------------------------------------
@@ -124,28 +134,25 @@ public class TripServiceImpl implements TripService {
         requireGoodFix(origin.getAccuracyMeters(), "Your location");
 
         String today = LocalDate.now(IST).toString();
-        List<Visit> visits = resolveVisitsForTrip(request.getVisitIds(), currentUser, today);
-
-        List<TripStop> stops = new ArrayList<>();
-        List<LatLng> waypoints = new ArrayList<>();
-        waypoints.add(new LatLng(origin.getLatitude(), origin.getLongitude()));
-        for (Visit visit : visits) {
+        List<TripStop> planned = new ArrayList<>();
+        for (Visit visit : todaysPlannedVisits(currentUser, today)) {
             Outlet outlet = outletForVisit(visit);
             if (outlet.getLocation() == null) {
                 throw badRequest(outlet.getName() + " has no saved location. Ask an administrator to add it before starting a trip.");
             }
-            stops.add(TripStop.builder()
-                    .sequence(stops.size() + 1)
+            planned.add(TripStop.builder()
                     .visitId(visit.getVisitId())
                     .visitMongoId(visit.getId())
                     .outletCode(outlet.getOutletCode())
                     .outletName(outlet.getName())
                     .location(outlet.getLocation())
                     .build());
-            waypoints.add(toLatLng(outlet.getLocation()));
         }
 
-        RouteResult result = calculateRoute(waypoints);
+        // The server chooses the order, so nobody can make the route longer
+        PlannedRoute route = planShortestRoute(new LatLng(origin.getLatitude(), origin.getLongitude()), planned);
+        RouteResult result = route.result();
+        List<TripStop> stops = renumbered(route.stops());
         Instant now = Instant.now();
         GeoJsonPoint originPoint = point(origin.getLatitude(), origin.getLongitude());
         Trip trip = Trip.builder()
@@ -159,6 +166,8 @@ public class TripServiceImpl implements TripService {
                 .startedAt(now)
                 .stops(stops)
                 .route(toSnapshot(result, stops, now))
+                .routeHistory(new ArrayList<>(List.of(
+                        routeChange(RouteChange.Type.START, now, originPoint, route).build())))
                 .initialDistanceMeters(result.distanceMeters())
                 .actualDistanceMeters(0)
                 .lastLocation(originPoint)
@@ -384,12 +393,64 @@ public class TripServiceImpl implements TripService {
 
         RouteResult result = calculateRoute(waypoints);
         trip.setRoute(toSnapshot(result, remaining, now));
+        addHistory(trip, routeChange(RouteChange.Type.REROUTE, now, point(current.getLatitude(), current.getLongitude()),
+                new PlannedRoute(remaining, result, RouteChange.OrderBasis.KEPT)).build());
         trip.setRerouteCount(trip.getRerouteCount() + 1);
         trip.setLastRerouteAt(now);
         trip.setOffRouteBatches(0);
         trip.setOffRoute(false);
         trip.setUpdatedBy(currentUser.getId());
         return toResponse(tripRepository.save(trip));
+    }
+
+    @Override
+    public TripResponse skip(String tripId, SkipStopRequest request, User currentUser) {
+        requireEnabled();
+        Trip trip = loadOwnedTrip(tripId, currentUser);
+        requireActive(trip);
+        String visitId = request.getVisitId().trim();
+        String reason = request.getReason().trim();
+
+        TripStop stop = stopOf(trip, visitId)
+                .orElseThrow(() -> badRequest("Visit " + visitId + " is not on this trip"));
+        if (stop.getSkippedAt() != null) {
+            // The app sends it again when the answer got lost
+            cancelSkippedVisit(trip, stop, currentUser);
+            return toResponse(trip);
+        }
+        List<TripStop> pending = pendingStops(trip);
+        if (pending.isEmpty() || !visitId.equals(pending.get(0).getVisitId())) {
+            throw badRequest("Only the next outlet of the trip can be skipped");
+        }
+        GeoPointDto current = request.getLocation();
+        requireGoodFix(current.getAccuracyMeters(), "Your location");
+
+        List<TripStop> remaining = pending.subList(1, pending.size());
+        PlannedRoute route = remaining.isEmpty() ? null
+                : planShortestRoute(new LatLng(current.getLatitude(), current.getLongitude()), remaining);
+
+        // Routing takes a while and GPS batches change the trip meanwhile, so the change is made on the newest version
+        trip = loadOwnedTrip(tripId, currentUser);
+        requireActive(trip);
+        stop = stopOf(trip, visitId).orElseThrow(() -> badRequest("Visit " + visitId + " is not on this trip"));
+        Instant now = Instant.now();
+        stop.setSkippedAt(now);
+        stop.setSkipReason(reason);
+        if (route != null) {
+            trip.setStops(withNewOrder(trip.getStops(), route.stops()));
+            trip.setRoute(toSnapshot(route.result(), route.stops(), now));
+            trip.setOffRouteBatches(0);
+            trip.setOffRoute(false);
+        }
+        addHistory(trip, routeChange(RouteChange.Type.SKIP, now, point(current.getLatitude(), current.getLongitude()), route)
+                .skippedVisitId(visitId)
+                .skipReason(reason)
+                .build());
+        trip.setUpdatedBy(currentUser.getId());
+        Trip saved = tripRepository.save(trip);
+        cancelSkippedVisit(saved, stop, currentUser);
+        log.info("Trip {}: {} skipped outlet {}", saved.getTripId(), currentUser.getUsername(), stop.getOutletCode());
+        return toResponse(saved);
     }
 
     @Override
@@ -461,43 +522,19 @@ public class TripServiceImpl implements TripService {
     // Helpers: visits and outlets
     // ---------------------------------------------------------------------
 
-    private List<Visit> resolveVisitsForTrip(List<String> visitIds, User user, String today) {
-        List<Visit> visits = new ArrayList<>();
-        if (visitIds == null || visitIds.isEmpty()) {
-            // Default: today's planned visits, in the order they were planned
-            visits.addAll(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc(user.getId(), today).stream()
-                    .filter(v -> v.getStatus() == VisitStatus.PLANNED)
-                    .toList());
-        } else {
-            Set<String> seen = new HashSet<>();
-            for (String ref : visitIds) {
-                String key = ref.trim();
-                if (!seen.add(key)) {
-                    throw badRequest("Visit " + key + " is listed more than once");
-                }
-                Visit visit = findVisit(key)
-                        .filter(v -> user.getId().equals(v.getUserId()))
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Visit not found: " + key));
-                if (visit.getStatus() != VisitStatus.PLANNED) {
-                    throw badRequest("Visit " + key + " is " + visit.getStatus() + ". Only planned visits can go on a trip.");
-                }
-                if (!today.equals(visit.getVisitDay())) {
-                    throw badRequest("Visit " + key + " is for " + visit.getVisitDay() + ". A trip can use only today's visits.");
-                }
-                visits.add(visit);
-            }
-        }
+    /** All of them: an outlet cannot be left out before the trip, only skipped with a reason during it. */
+    private List<Visit> todaysPlannedVisits(User user, String today) {
+        List<Visit> visits = visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc(user.getId(), today).stream()
+                .filter(v -> v.getStatus() == VisitStatus.PLANNED)
+                .toList();
         if (visits.isEmpty()) {
             throw badRequest("You have no planned visits for today. Plan visits first.");
         }
         if (visits.size() > maxStops) {
-            throw badRequest("A trip can have at most " + maxStops + " outlets. Split the visits into two trips.");
+            throw badRequest("A trip can have at most " + maxStops + " outlets. You have " + visits.size()
+                    + " planned visits today. Complete some of them before you start the trip.");
         }
         return visits;
-    }
-
-    private Optional<Visit> findVisit(String key) {
-        return visitRepository.findByVisitId(key).or(() -> visitRepository.findById(key));
     }
 
     private Outlet outletForVisit(Visit visit) {
@@ -522,6 +559,39 @@ public class TripServiceImpl implements TripService {
                 .toList();
     }
 
+    private static Optional<TripStop> stopOf(Trip trip, String visitId) {
+        return trip.getStops().stream().filter(stop -> visitId.equals(stop.getVisitId())).findFirst();
+    }
+
+    /** The visit of a skipped stop is cancelled, so it is no longer waiting. Does nothing when that is already done. */
+    private void cancelSkippedVisit(Trip trip, TripStop stop, User user) {
+        if ("PENDING".equals(stopStatus(stop))) {
+            visitService.cancelVisit(stop.getVisitId(), CancelVisitRequest.builder()
+                    .reason("Skipped on trip " + trip.getTripId() + ": " + stop.getSkipReason())
+                    .build(), user);
+        }
+    }
+
+    /** The stops that are not on the new route stay in front; the others follow in the new order. */
+    private static List<TripStop> withNewOrder(List<TripStop> stops, List<TripStop> newOrder) {
+        List<String> newIds = newOrder.stream().map(TripStop::getVisitId).toList();
+        List<TripStop> result = new ArrayList<>(stops.stream()
+                .filter(stop -> !newIds.contains(stop.getVisitId()))
+                .toList());
+        stops.stream()
+                .filter(stop -> newIds.contains(stop.getVisitId()))
+                .sorted(Comparator.comparingInt(stop -> newIds.indexOf(stop.getVisitId())))
+                .forEach(result::add);
+        return renumbered(result);
+    }
+
+    private static List<TripStop> renumbered(List<TripStop> stops) {
+        for (int i = 0; i < stops.size(); i++) {
+            stops.get(i).setSequence(i + 1);
+        }
+        return stops;
+    }
+
     private Optional<TripStop> firstPendingStop(Trip trip) {
         return trip.getStops().stream()
                 .filter(stop -> "PENDING".equals(stopStatus(stop)))
@@ -534,7 +604,8 @@ public class TripServiceImpl implements TripService {
             return "UNKNOWN";
         }
         return visitRepository.findById(stop.getVisitMongoId())
-                .map(visit -> toStopStatus(visit.getStatus()))
+                .map(visit -> visit.getStatus() == VisitStatus.CANCELLED && stop.getSkippedAt() != null
+                        ? "SKIPPED" : toStopStatus(visit.getStatus()))
                 .orElse("UNKNOWN");
     }
 
@@ -556,6 +627,64 @@ public class TripServiceImpl implements TripService {
     // Helpers: routing
     // ---------------------------------------------------------------------
 
+    /** The order with the shortest total distance from the origin to the last outlet, and the route in that order. */
+    private PlannedRoute planShortestRoute(LatLng origin, List<TripStop> stops) {
+        List<LatLng> points = new ArrayList<>();
+        points.add(origin);
+        stops.forEach(stop -> points.add(toLatLng(stop.getLocation())));
+
+        RouteChange.OrderBasis basis = RouteChange.OrderBasis.ROAD;
+        List<TripStop> ordered = new ArrayList<>(stops);
+        if (stops.size() > 1) {
+            double[][] distances;
+            try {
+                distances = routingProvider.distances(points);
+            } catch (RoutingException e) {
+                log.warn("Road distances from {} failed, using straight distances for the order: {}",
+                        routingProvider.name(), e.getMessage());
+                distances = straightDistances(points);
+                basis = RouteChange.OrderBasis.STRAIGHT_LINE;
+            }
+            ordered = new ArrayList<>(RouteOptimizer.shortestOrder(distances).stream()
+                    .map(number -> stops.get(number - 1))
+                    .toList());
+        }
+
+        List<LatLng> waypoints = new ArrayList<>();
+        waypoints.add(origin);
+        ordered.forEach(stop -> waypoints.add(toLatLng(stop.getLocation())));
+        return new PlannedRoute(ordered, calculateRoute(waypoints), basis);
+    }
+
+    private static double[][] straightDistances(List<LatLng> points) {
+        double[][] distances = new double[points.size()][points.size()];
+        for (int i = 0; i < points.size(); i++) {
+            for (int j = 0; j < points.size(); j++) {
+                distances[i][j] = GeoUtils.distanceMeters(points.get(i).latitude(), points.get(i).longitude(),
+                        points.get(j).latitude(), points.get(j).longitude());
+            }
+        }
+        return distances;
+    }
+
+    /** route is null when no outlet was left to route to. */
+    private RouteChange.RouteChangeBuilder routeChange(RouteChange.Type type, Instant now, GeoJsonPoint from,
+                                                       PlannedRoute route) {
+        RouteChange.RouteChangeBuilder change = RouteChange.builder().type(type).changedAt(now).from(from);
+        return route == null ? change : change
+                .orderBasis(route.orderBasis())
+                .provider(route.result().provider())
+                .distanceMeters(route.result().distanceMeters())
+                .legs(toLegs(route.result(), route.stops()));
+    }
+
+    private static void addHistory(Trip trip, RouteChange change) {
+        List<RouteChange> history = trip.getRouteHistory() == null
+                ? new ArrayList<>() : new ArrayList<>(trip.getRouteHistory());
+        history.add(change);
+        trip.setRouteHistory(history);
+    }
+
     private RouteResult calculateRoute(List<LatLng> waypoints) {
         try {
             return routingProvider.route(waypoints);
@@ -566,13 +695,17 @@ public class TripServiceImpl implements TripService {
         }
     }
 
-    private RouteSnapshot toSnapshot(RouteResult result, List<TripStop> stops, Instant now) {
+    private static List<RouteSnapshot.Leg> toLegs(RouteResult result, List<TripStop> stops) {
         List<RouteSnapshot.Leg> legs = new ArrayList<>();
         for (int i = 0; i < result.legs().size(); i++) {
             RouteResult.Leg leg = result.legs().get(i);
             String toVisitId = i < stops.size() ? stops.get(i).getVisitId() : null;
             legs.add(new RouteSnapshot.Leg(toVisitId, leg.distanceMeters(), leg.durationSeconds()));
         }
+        return legs;
+    }
+
+    private RouteSnapshot toSnapshot(RouteResult result, List<TripStop> stops, Instant now) {
         List<RouteSnapshot.PathPoint> path = result.path().stream()
                 .map(p -> new RouteSnapshot.PathPoint(p.latitude(), p.longitude()))
                 .collect(Collectors.toCollection(ArrayList::new));
@@ -582,7 +715,7 @@ public class TripServiceImpl implements TripService {
                 .durationSeconds(result.durationSeconds())
                 .calculatedAt(now)
                 .path(path)
-                .legs(legs)
+                .legs(toLegs(result, stops))
                 .build();
     }
 

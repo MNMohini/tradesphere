@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.List;
 
-/** The trip as the app sees it. Stop status (PENDING, ARRIVED, DONE, MISSED, CANCELLED) is read from each visit. */
+/** The trip as the app sees it. Stop status (PENDING, ARRIVED, DONE, MISSED, CANCELLED, SKIPPED) is read from each visit. */
 @Data
 @Builder
 @AllArgsConstructor

@@ -10,11 +10,13 @@ import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.trip.dto.EndTripRequest;
 import com.bnagritech.tradesphere.trip.dto.RerouteRequest;
+import com.bnagritech.tradesphere.trip.dto.SkipStopRequest;
 import com.bnagritech.tradesphere.trip.dto.StartTripRequest;
 import com.bnagritech.tradesphere.trip.dto.TrackPointsRequest;
 import com.bnagritech.tradesphere.trip.dto.TrackResponse;
 import com.bnagritech.tradesphere.trip.dto.TripPointRequest;
 import com.bnagritech.tradesphere.trip.dto.TripResponse;
+import com.bnagritech.tradesphere.trip.model.RouteChange;
 import com.bnagritech.tradesphere.trip.model.RouteSnapshot;
 import com.bnagritech.tradesphere.trip.model.Trip;
 import com.bnagritech.tradesphere.trip.model.TripPoint;
@@ -24,10 +26,13 @@ import com.bnagritech.tradesphere.trip.repository.TripPointRepository;
 import com.bnagritech.tradesphere.trip.repository.TripRepository;
 import com.bnagritech.tradesphere.trip.routing.LatLng;
 import com.bnagritech.tradesphere.trip.routing.RouteResult;
+import com.bnagritech.tradesphere.trip.routing.RoutingException;
 import com.bnagritech.tradesphere.trip.routing.RoutingProvider;
+import com.bnagritech.tradesphere.visit.dto.CancelVisitRequest;
 import com.bnagritech.tradesphere.visit.dto.GeoPointDto;
 import com.bnagritech.tradesphere.visit.model.Visit;
 import com.bnagritech.tradesphere.visit.repository.VisitRepository;
+import com.bnagritech.tradesphere.visit.service.VisitService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -73,6 +78,7 @@ class TripServiceImplTest {
     @Mock private OutletRepository outletRepository;
     @Mock private RoutingProvider routingProvider;
     @Mock private SequenceGenerator sequenceGenerator;
+    @Mock private VisitService visitService;
 
     @InjectMocks private TripServiceImpl service;
 
@@ -88,21 +94,23 @@ class TripServiceImplTest {
     // ---------------------------------------------------------------------
 
     @Test
-    void startBuildsTheRouteThroughTheOutletsInVisitOrder() {
+    void startBuildsTheShortestRouteWhateverTheOrderOfPlanning() {
         Visit v1 = plannedVisit("VI000000001", "v1-id", "OUT-1");
         Visit v2 = plannedVisit("VI000000002", "v2-id", "OUT-2");
         when(tripRepository.findFirstByUserIdAndStatus("U1", TripStatus.ACTIVE)).thenReturn(Optional.empty());
-        when(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc("U1", TODAY)).thenReturn(List.of(v1, v2));
+        when(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc("U1", TODAY)).thenReturn(List.of(v2, v1));
         when(outletRepository.findById("OUT-1")).thenReturn(Optional.of(outlet("OUT-1", "Alpha", 26.851, 80.951)));
         when(outletRepository.findById("OUT-2")).thenReturn(Optional.of(outlet("OUT-2", "Beta", 26.853, 80.953)));
         when(sequenceGenerator.next("Trip")).thenReturn(7L);
+        // origin, OUT-2, OUT-1: OUT-1 comes first on the road
+        when(routingProvider.distances(anyList())).thenReturn(new double[][]{{0, 3000, 1000}, {0, 0, 2000}, {0, 2000, 0}});
         when(routingProvider.route(anyList())).thenReturn(routeResult(3000, 420));
         when(routingProvider.name()).thenReturn("OSRM");
         when(tripRepository.save(any(Trip.class))).thenAnswer(inv -> inv.getArgument(0));
         when(visitRepository.findById("v1-id")).thenReturn(Optional.of(v1));
         when(visitRepository.findById("v2-id")).thenReturn(Optional.of(v2));
 
-        TripResponse response = service.start(startRequest(null), agent);
+        TripResponse response = service.start(startRequest(), agent);
 
         assertEquals("TR000000007", response.getTripId());
         assertEquals(TripStatus.ACTIVE, response.getStatus());
@@ -120,6 +128,42 @@ class TripServiceImplTest {
         assertEquals(26.84, waypoints.getValue().get(0).latitude(), 1e-9);
         assertEquals(26.851, waypoints.getValue().get(1).latitude(), 1e-9);
         assertEquals(26.853, waypoints.getValue().get(2).latitude(), 1e-9);
+
+        assertEquals(List.of(1, 2), response.getStops().stream().map(TripResponse.Stop::sequence).toList());
+        RouteChange first = savedTrip().getRouteHistory().get(0);
+        assertEquals(RouteChange.Type.START, first.getType());
+        assertEquals(RouteChange.OrderBasis.ROAD, first.getOrderBasis());
+        assertEquals(3000, first.getDistanceMeters(), 1e-9);
+        assertEquals("VI000000001", first.getLegs().get(0).getToVisitId());
+    }
+
+    @Test
+    void startUsesStraightDistancesWhenTheRoadDistancesFail() {
+        Visit far = plannedVisit("VI000000001", "v1-id", "OUT-1");
+        Visit near = plannedVisit("VI000000002", "v2-id", "OUT-2");
+        when(tripRepository.findFirstByUserIdAndStatus("U1", TripStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc("U1", TODAY)).thenReturn(List.of(far, near));
+        when(outletRepository.findById("OUT-1")).thenReturn(Optional.of(outlet("OUT-1", "Far", 26.90, 80.94)));
+        when(outletRepository.findById("OUT-2")).thenReturn(Optional.of(outlet("OUT-2", "Near", 26.85, 80.94)));
+        when(routingProvider.distances(anyList())).thenThrow(new RoutingException("quota"));
+        when(routingProvider.route(anyList())).thenReturn(routeResult(3000, 420));
+        stubSave();
+
+        TripResponse response = service.start(startRequest(), agent);
+
+        assertEquals(List.of("Near", "Far"), response.getStops().stream().map(TripResponse.Stop::outletName).toList());
+        assertEquals(RouteChange.OrderBasis.STRAIGHT_LINE, savedTrip().getRouteHistory().get(0).getOrderBasis());
+    }
+
+    @Test
+    void startSaysSoWhenThereAreTooManyOutlets() {
+        ReflectionTestUtils.setField(service, "maxStops", 1);
+        when(tripRepository.findFirstByUserIdAndStatus("U1", TripStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc("U1", TODAY)).thenReturn(List.of(
+                plannedVisit("VI000000001", "v1-id", "OUT-1"), plannedVisit("VI000000002", "v2-id", "OUT-2")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class,
+                () -> service.start(startRequest(), agent)).getStatusCode());
     }
 
     @Test
@@ -127,7 +171,7 @@ class TripServiceImplTest {
         ReflectionTestUtils.setField(service, "enabled", false);
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.start(startRequest(null), agent));
+                () -> service.start(startRequest(), agent));
 
         assertEquals(HttpStatus.NOT_FOUND, e.getStatusCode());
         verify(tripRepository, never()).save(any());
@@ -138,20 +182,20 @@ class TripServiceImplTest {
         when(tripRepository.findFirstByUserIdAndStatus("U1", TripStatus.ACTIVE)).thenReturn(Optional.of(new Trip()));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.start(startRequest(null), agent));
+                () -> service.start(startRequest(), agent));
 
         assertEquals(HttpStatus.CONFLICT, e.getStatusCode());
     }
 
     @Test
-    void startRejectsAVisitThatIsNotPlanned() {
+    void startNeedsAPlannedVisit() {
         Visit done = plannedVisit("VI000000003", "v3-id", "OUT-3");
         done.setStatus(VisitStatus.COMPLETED);
         when(tripRepository.findFirstByUserIdAndStatus("U1", TripStatus.ACTIVE)).thenReturn(Optional.empty());
-        when(visitRepository.findByVisitId("VI000000003")).thenReturn(Optional.of(done));
+        when(visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc("U1", TODAY)).thenReturn(List.of(done));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.start(startRequest(List.of("VI000000003")), agent));
+                () -> service.start(startRequest(), agent));
 
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
     }
@@ -161,7 +205,7 @@ class TripServiceImplTest {
         when(tripRepository.findFirstByUserIdAndStatus("U1", TripStatus.ACTIVE)).thenReturn(Optional.empty());
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
-                () -> service.start(startRequest(null, 500.0), agent));
+                () -> service.start(startRequest(500.0), agent));
 
         assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
         verify(visitRepository, never()).findByUserIdAndVisitDayOrderByCreatedAtAsc(any(), any());
@@ -501,6 +545,87 @@ class TripServiceImplTest {
         assertFalse(response.isOffRoute());
         // initial distance is kept for the final comparison
         assertEquals(1000, trip.getInitialDistanceMeters(), 1e-9);
+        assertEquals(RouteChange.Type.REROUTE, trip.getRouteHistory().get(0).getType());
+        assertEquals(RouteChange.OrderBasis.KEPT, trip.getRouteHistory().get(0).getOrderBasis());
+    }
+
+    // ---------------------------------------------------------------------
+    // Skip
+    // ---------------------------------------------------------------------
+
+    @Test
+    void skipCancelsTheVisitAndFindsANewShortestRouteThroughTheOthers() {
+        Trip trip = tripWithThreeStops();
+        stubTrip(trip);
+        stubSave();
+        Visit skipped = stubVisitOf("A", VisitStatus.PLANNED);
+        stubVisitOf("B", VisitStatus.PLANNED);
+        stubVisitOf("C", VisitStatus.PLANNED);
+        when(visitService.cancelVisit(eq("VI-A"), any(), eq(agent))).thenAnswer(inv -> {
+            skipped.setStatus(VisitStatus.CANCELLED);
+            return null;
+        });
+        // From here outlet C comes before outlet B
+        when(routingProvider.distances(anyList())).thenReturn(new double[][]{{0, 900, 100}, {0, 0, 800}, {0, 800, 0}});
+        when(routingProvider.route(anyList())).thenReturn(routeResult(900, 200));
+
+        TripResponse response = service.skip("TR000000001", skipRequest("VI-A"), agent);
+
+        assertEquals(List.of("VI-A", "VI-C", "VI-B"), response.getStops().stream().map(TripResponse.Stop::visitId).toList());
+        assertEquals(List.of(1, 2, 3), response.getStops().stream().map(TripResponse.Stop::sequence).toList());
+        assertEquals("SKIPPED", response.getStops().get(0).status());
+        assertEquals("VI-C", response.getNextVisitId());
+        assertEquals("VI-C", response.getRoute().legs().get(0).toVisitId());
+        RouteChange change = trip.getRouteHistory().get(0);
+        assertEquals(RouteChange.Type.SKIP, change.getType());
+        assertEquals("VI-A", change.getSkippedVisitId());
+        assertEquals("Road is closed", change.getSkipReason());
+        ArgumentCaptor<CancelVisitRequest> cancel = ArgumentCaptor.forClass(CancelVisitRequest.class);
+        verify(visitService).cancelVisit(eq("VI-A"), cancel.capture(), eq(agent));
+        assertTrue(cancel.getValue().getReason().contains("Road is closed"));
+    }
+
+    @Test
+    void onlyTheNextOutletCanBeSkipped() {
+        stubTrip(tripWithThreeStops());
+        stubVisitOf("A", VisitStatus.PLANNED);
+        stubVisitOf("B", VisitStatus.PLANNED);
+        stubVisitOf("C", VisitStatus.PLANNED);
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.skip("TR000000001", skipRequest("VI-B"), agent));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+        verify(tripRepository, never()).save(any());
+        verify(visitService, never()).cancelVisit(any(), any(), any());
+    }
+
+    @Test
+    void theLastOutletCanBeSkippedWithoutANewRoute() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(600));
+        stubTrip(trip);
+        stubSave();
+        stubNextStopVisit(VisitStatus.PLANNED);
+
+        service.skip("TR000000001", skipRequest("VI000000012"), agent);
+
+        verify(routingProvider, never()).route(anyList());
+        verify(visitService).cancelVisit(eq("VI000000012"), any(), eq(agent));
+        assertNull(trip.getRouteHistory().get(0).getOrderBasis());
+    }
+
+    @Test
+    void aSkipSentTwiceIsDoneOnce() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(600));
+        trip.getStops().get(0).setSkippedAt(Instant.now());
+        stubTrip(trip);
+        stubNextStopVisit(VisitStatus.CANCELLED);
+
+        TripResponse response = service.skip("TR000000001", skipRequest("VI000000012"), agent);
+
+        assertEquals("SKIPPED", response.getStops().get(0).status());
+        verify(tripRepository, never()).save(any());
+        verify(visitService, never()).cancelVisit(any(), any(), any());
     }
 
     @Test
@@ -756,14 +881,42 @@ class TripServiceImplTest {
                 List.of(new RouteResult.Leg(distance / 2, duration / 2), new RouteResult.Leg(distance / 2, duration / 2)));
     }
 
-    private StartTripRequest startRequest(List<String> visitIds) {
-        return startRequest(visitIds, 10.0);
+    private Trip savedTrip() {
+        ArgumentCaptor<Trip> saved = ArgumentCaptor.forClass(Trip.class);
+        verify(tripRepository).save(saved.capture());
+        return saved.getValue();
     }
 
-    private StartTripRequest startRequest(List<String> visitIds, Double accuracy) {
+    private Trip tripWithThreeStops() {
+        Trip trip = activeTrip(Instant.now().minusSeconds(600));
+        List<TripStop> stops = new ArrayList<>();
+        for (String name : List.of("A", "B", "C")) {
+            stops.add(TripStop.builder().sequence(stops.size() + 1).visitId("VI-" + name).visitMongoId(name + "-id")
+                    .outletCode("OUT-" + name).outletName(name).location(new GeoJsonPoint(80.955, 26.85)).build());
+        }
+        trip.setStops(stops);
+        return trip;
+    }
+
+    private Visit stubVisitOf(String name, VisitStatus status) {
+        Visit visit = Visit.builder().id(name + "-id").visitId("VI-" + name).status(status).build();
+        when(visitRepository.findById(name + "-id")).thenReturn(Optional.of(visit));
+        return visit;
+    }
+
+    private SkipStopRequest skipRequest(String visitId) {
+        return SkipStopRequest.builder().visitId(visitId).reason("Road is closed")
+                .location(GeoPointDto.builder().latitude(26.84).longitude(80.94).accuracyMeters(10.0).build())
+                .build();
+    }
+
+    private StartTripRequest startRequest() {
+        return startRequest(10.0);
+    }
+
+    private StartTripRequest startRequest(Double accuracy) {
         return StartTripRequest.builder()
                 .origin(GeoPointDto.builder().latitude(26.84).longitude(80.94).accuracyMeters(accuracy).build())
-                .visitIds(visitIds)
                 .build();
     }
 
