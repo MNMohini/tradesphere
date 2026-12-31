@@ -22,6 +22,14 @@ public class VisitRepositoryImpl implements VisitRepositoryCustom {
     }
 
     @Override
+    public List<Visit> searchSummaries(VisitFilter f) {
+        Query query = sorted(buildQuery(f));
+        // Summary lists never show the GPS track (up to 500 points per visit) or the status history
+        query.fields().exclude("trackPoints").exclude("statusHistory");
+        return mongoTemplate.find(query, Visit.class);
+    }
+
+    @Override
     public List<Visit> search(VisitFilter f, long offset, int limit) {
         Query query = sorted(buildQuery(f)).skip(offset).limit(limit);
         return mongoTemplate.find(query, Visit.class);
@@ -35,6 +43,8 @@ public class VisitRepositoryImpl implements VisitRepositoryCustom {
     @Override
     public List<Visit> searchAttendance(VisitFilter f, long offset, int limit) {
         Query query = sorted(buildQuery(f, true)).skip(offset).limit(limit);
+        // The attendance page never shows the GPS track or the status history, so they are not loaded
+        query.fields().exclude("trackPoints").exclude("statusHistory");
         return mongoTemplate.find(query, Visit.class);
     }
 

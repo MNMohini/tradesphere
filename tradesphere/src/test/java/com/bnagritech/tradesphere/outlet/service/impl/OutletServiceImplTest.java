@@ -195,7 +195,7 @@ class OutletServiceImplTest {
         when(visitRepository.findByStatusIn(anyCollection())).thenReturn(List.of(visit));
         when(distributorRepository.findAll()).thenReturn(List.of(distributor));
         // Only OUT-000002 still exists
-        when(outletRepository.findByIdInOrOutletCodeIn(anyCollection(), anyCollection()))
+        when(outletRepository.findIdAndOutletCodeOnly(anyCollection(), anyCollection()))
                 .thenReturn(List.of(Outlet.builder().outletCode("OUT-000002").build()));
         when(visitRepository.findByOutletCodesIn(anyCollection())).thenReturn(List.of(visit));
         when(distributorRepository.findByAssociatedOutletsIn(anyCollection())).thenReturn(List.of(distributor));
@@ -216,7 +216,7 @@ class OutletServiceImplTest {
                 .build();
         when(visitRepository.findByStatusIn(anyCollection())).thenReturn(List.of(visit));
         when(distributorRepository.findAll()).thenReturn(List.of());
-        when(outletRepository.findByIdInOrOutletCodeIn(anyCollection(), anyCollection()))
+        when(outletRepository.findIdAndOutletCodeOnly(anyCollection(), anyCollection()))
                 .thenReturn(List.of(Outlet.builder().outletCode("OUT-000001").build()));
 
         outletService.removeLinksToDeletedOutlets();

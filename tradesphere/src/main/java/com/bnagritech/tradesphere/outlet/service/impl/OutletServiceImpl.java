@@ -345,7 +345,7 @@ public class OutletServiceImpl implements OutletService {
                 request.getPinCode(),
                 limit);
 
-        return outletRepository.search(filter).stream().map(this::toSummary).toList();
+        return outletRepository.searchSummaries(filter).stream().map(this::toSummary).toList();
     }
 
     @Override
@@ -361,7 +361,7 @@ public class OutletServiceImpl implements OutletService {
 
     @Override
     public List<OutletSummaryResponse> getOutletsByBeat(String beatId, User currentUser) {
-        return outletRepository.findByBeatIdAndStatusOrderByNameAsc(beatId, OutletStatus.ACTIVE).stream()
+        return outletRepository.findSummariesByBeatIdAndStatus(beatId, OutletStatus.ACTIVE).stream()
                 .map(this::toSummary)
                 .toList();
     }
@@ -450,7 +450,7 @@ public class OutletServiceImpl implements OutletService {
 
     @Override
     public List<OutletSummaryResponse> getAllOutlets() {
-        return outletRepository.findAll()
+        return outletRepository.findAllSummaries()
                 .stream()
                 .map(this::toSummary)
                 .toList();
@@ -550,7 +550,7 @@ public class OutletServiceImpl implements OutletService {
         }
 
         Set<String> existing = new HashSet<>();
-        for (Outlet outlet : outletRepository.findByIdInOrOutletCodeIn(refs, refs)) {
+        for (Outlet outlet : outletRepository.findIdAndOutletCodeOnly(refs, refs)) {
             if (outlet.getId() != null) {
                 existing.add(outlet.getId());
             }

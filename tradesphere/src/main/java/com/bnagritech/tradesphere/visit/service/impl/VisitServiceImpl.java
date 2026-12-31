@@ -12,6 +12,7 @@ import com.bnagritech.tradesphere.imagekit.dto.MediaFolder;
 import com.bnagritech.tradesphere.imagekit.dto.MediaRef;
 import com.bnagritech.tradesphere.imagekit.service.ImageKitService;
 import com.bnagritech.tradesphere.order.repository.OrderRepository;
+import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import com.bnagritech.tradesphere.outlet.repository.OutletRepository;
 import com.bnagritech.tradesphere.visit.dto.AddTrackPointsRequest;
@@ -58,6 +59,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -232,7 +234,7 @@ public class VisitServiceImpl implements VisitService {
                 .visitId(createdVisits.get(0).getVisitId())
                 .requested(outletCodes.size())
                 .created(toAdd.size())
-                .visits(createdVisits.stream().map(this::toSummary).toList())
+                .visits(toSummaries(createdVisits))
                 .skippedOutletIds(skipped)
                 .build();
     }
@@ -628,7 +630,7 @@ public class VisitServiceImpl implements VisitService {
                 from != null ? from.toString() : null,
                 to != null ? to.toString() : null);
 
-        return visitRepository.search(filter).stream().map(this::toSummary).toList();
+        return toSummaries(visitRepository.searchSummaries(filter));
     }
 
     @Override
@@ -857,16 +859,14 @@ public class VisitServiceImpl implements VisitService {
     @Override
     public List<VisitSummaryResponse> getMyTodayVisits(User currentUser) {
         String today = LocalDate.now(IST).toString();
-        return visitRepository.findByUserIdAndVisitDayOrderByCreatedAtAsc(currentUser.getId(), today).stream()
-                .map(this::toSummary)
-                .toList();
+        return toSummaries(visitRepository.findSummariesByUserIdAndVisitDay(currentUser.getId(), today));
     }
 
     @Override
     public List<VisitSummaryResponse> getActiveVisits(User currentUser) {
         VisitFilter filter = new VisitFilter(
                 viewerFilterId(currentUser), null, null, null, VisitStatus.IN_PROGRESS, null, null);
-        return visitRepository.search(filter).stream().map(this::toSummary).toList();
+        return toSummaries(visitRepository.searchSummaries(filter));
     }
 
     // =====================================================================
@@ -930,15 +930,57 @@ public class VisitServiceImpl implements VisitService {
     private Optional<OutletInfo> findOutlet(String outletCode) {
         return outletRepository.findById(outletCode)
                 .or(() -> outletRepository.findByOutletCode(outletCode))
-                .map(o -> new OutletInfo(
-                        o.getId(),
-                        o.getOutletCode(),
-                        o.getBeatId(),
-                        o.getLocation(),
-                        o.getStatus() == OutletStatus.ACTIVE,
-                        o.getName(),
-                        o.getPhoneNumber(),
-                        o.getAddress()));
+                .map(this::toOutletInfo);
+    }
+
+    private OutletInfo toOutletInfo(Outlet o) {
+        return new OutletInfo(
+                o.getId(),
+                o.getOutletCode(),
+                o.getBeatId(),
+                o.getLocation(),
+                o.getStatus() == OutletStatus.ACTIVE,
+                o.getName(),
+                o.getPhoneNumber(),
+                o.getAddress());
+    }
+
+    /**
+     * Summary lists load many visits at once, so their outlets are fetched in one query instead of
+     * up to two per outlet. Same precedence as findOutlet: a match on the Mongo id wins over a match
+     * on the outlet code. Outlets that do not exist are simply left out of the map.
+     */
+    private Map<String, OutletInfo> findOutletsForSummaries(Collection<Visit> visits) {
+        Set<String> references = new HashSet<>();
+        for (Visit visit : visits) {
+            if (visit.getOutletVisits() == null) {
+                continue;
+            }
+            for (VisitOutlet outlet : visit.getOutletVisits()) {
+                if (outlet.getOutletCode() != null) {
+                    references.add(outlet.getOutletCode());
+                }
+            }
+        }
+
+        Map<String, OutletInfo> resolved = new HashMap<>();
+        if (references.isEmpty()) {
+            return resolved;
+        }
+        Map<String, OutletInfo> byId = new HashMap<>();
+        Map<String, OutletInfo> byCode = new HashMap<>();
+        for (Outlet outlet : outletRepository.findByIdInOrOutletCodeIn(references, references)) {
+            OutletInfo info = toOutletInfo(outlet);
+            byId.putIfAbsent(outlet.getId(), info);
+            byCode.putIfAbsent(outlet.getOutletCode(), info);
+        }
+        for (String reference : references) {
+            OutletInfo info = byId.containsKey(reference) ? byId.get(reference) : byCode.get(reference);
+            if (info != null) {
+                resolved.put(reference, info);
+            }
+        }
+        return resolved;
     }
 
     private boolean isBeatAssignedToUser(Beat beat, User user) {
@@ -1231,7 +1273,12 @@ public class VisitServiceImpl implements VisitService {
                 .build();
     }
 
-    private VisitSummaryResponse toSummary(Visit visit) {
+    private List<VisitSummaryResponse> toSummaries(Collection<Visit> visits) {
+        Map<String, OutletInfo> outlets = findOutletsForSummaries(visits);
+        return visits.stream().map(visit -> toSummary(visit, outlets)).toList();
+    }
+
+    private VisitSummaryResponse toSummary(Visit visit, Map<String, OutletInfo> outlets) {
         return VisitSummaryResponse.builder()
                 .id(visit.getId())
                 .visitId(visit.getVisitId())
@@ -1239,7 +1286,7 @@ public class VisitServiceImpl implements VisitService {
                 .userName(visit.getUserName())
                 .outletCodes(visit.getOutletCodes())
                 .outletVisits(visit.getOutletVisits().stream()
-                        .map(outlet -> toOutletSummary(outlet, visit.getBeatId()))
+                        .map(outlet -> toOutletSummary(outlet, visit.getBeatId(), outlets))
                         .toList())
                 .beatId(visit.getBeatId())
                 .visitDay(parseDay(visit.getVisitDay()))
@@ -1253,9 +1300,10 @@ public class VisitServiceImpl implements VisitService {
                 .build();
     }
 
-    private VisitOutletSummaryResponse toOutletSummary(VisitOutlet outlet, String visitBeatId) {
+    private VisitOutletSummaryResponse toOutletSummary(
+            VisitOutlet outlet, String visitBeatId, Map<String, OutletInfo> outlets) {
         // Always load the outlet: its saved location is needed even when name/phone/address are stored
-        OutletInfo details = findOutlet(outlet.getOutletCode()).orElse(null);
+        OutletInfo details = outlets.get(outlet.getOutletCode());
         return VisitOutletSummaryResponse.builder()
                 .outletCode(outlet.getOutletCode())
                 .beatId(outlet.getBeatId() != null ? outlet.getBeatId() : visitBeatId)

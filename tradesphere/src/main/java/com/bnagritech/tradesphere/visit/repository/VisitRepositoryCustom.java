@@ -9,6 +9,9 @@ public interface VisitRepositoryCustom {
     /** Visits matching the filter, newest day first. */
     List<Visit> search(VisitFilter filter);
 
+    /** Same as search, but without the GPS track and status history, which summary lists never show. */
+    List<Visit> searchSummaries(VisitFilter filter);
+
     /** One page of matching visits, newest day first. */
     List<Visit> search(VisitFilter filter, long offset, int limit);
 

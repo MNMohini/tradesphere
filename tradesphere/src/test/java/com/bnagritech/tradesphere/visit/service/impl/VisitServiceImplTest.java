@@ -47,10 +47,15 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -179,11 +184,9 @@ class VisitServiceImplTest {
                 .build()));
         when(outletRepository.findById("outlet-id-1")).thenReturn(Optional.of(withLocation));
         when(outletRepository.findById("outlet-id-2")).thenReturn(Optional.of(addressOnly));
-        // Summary lookups use the outlet code (the repository falls back to findByOutletCode)
-        when(outletRepository.findById("OUT-101")).thenReturn(Optional.empty());
-        when(outletRepository.findById("OUT-102")).thenReturn(Optional.empty());
-        when(outletRepository.findByOutletCode("OUT-101")).thenReturn(Optional.of(withLocation));
-        when(outletRepository.findByOutletCode("OUT-102")).thenReturn(Optional.of(addressOnly));
+        // Summary lists fetch their outlets in one query, matched by Mongo id or by outlet code
+        when(outletRepository.findByIdInOrOutletCodeIn(anyCollection(), anyCollection()))
+                .thenReturn(List.of(withLocation, addressOnly));
         when(sequenceGenerator.next("Visit")).thenReturn(1L, 2L);
         when(visitRepository.save(any(Visit.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -199,6 +202,61 @@ class VisitServiceImplTest {
         var fromAddress = response.getVisits().get(1).getOutletVisits().get(0);
         assertEquals(19.0760, fromAddress.getLatitude());
         assertEquals(72.8777, fromAddress.getLongitude());
+    }
+
+    @Test
+    void aSummaryListLooksUpItsOutletsWithOneQueryNotTwoPerOutlet() {
+        User user = User.builder()
+                .id("promoter-id")
+                .userName("promoter")
+                .role(UserRole.PROMOTER)
+                .status(UserStatus.ACTIVE)
+                .build();
+        String today = LocalDate.now(ZoneId.of("Asia/Kolkata")).toString();
+        Outlet located = Outlet.builder()
+                .id("outlet-id-1")
+                .outletCode("OUT-101")
+                .name("Located Shop")
+                .status(OutletStatus.ACTIVE)
+                .location(new GeoJsonPoint(77.2090, 28.6139))
+                .build();
+        when(visitRepository.findSummariesByUserIdAndVisitDay(user.getId(), today)).thenReturn(List.of(
+                visitWithOutlets("VIS-1", today, "OUT-101", "OUT-999"),
+                visitWithOutlets("VIS-2", today, "OUT-101")));
+        when(outletRepository.findByIdInOrOutletCodeIn(anyCollection(), anyCollection()))
+                .thenReturn(List.of(located));
+
+        var visits = visitService.getMyTodayVisits(user);
+
+        assertEquals(2, visits.size());
+        var known = visits.get(0).getOutletVisits().get(0);
+        assertEquals("Located Shop", known.getOutletName());
+        assertEquals(28.6139, known.getLatitude());
+        assertEquals(77.2090, known.getLongitude());
+        // An outlet that no longer exists is shown without its details, not dropped
+        var missing = visits.get(0).getOutletVisits().get(1);
+        assertEquals("OUT-999", missing.getOutletCode());
+        assertNull(missing.getOutletName());
+        assertNull(missing.getLatitude());
+        assertEquals(28.6139, visits.get(1).getOutletVisits().get(0).getLatitude());
+
+        verify(outletRepository, times(1)).findByIdInOrOutletCodeIn(anyCollection(), anyCollection());
+        verify(outletRepository, never()).findById(anyString());
+        verify(outletRepository, never()).findByOutletCode(anyString());
+    }
+
+    private Visit visitWithOutlets(String visitId, String day, String... outletCodes) {
+        List<VisitOutlet> outlets = new ArrayList<>();
+        for (String code : outletCodes) {
+            outlets.add(VisitOutlet.builder().outletCode(code).build());
+        }
+        return Visit.builder()
+                .visitId(visitId)
+                .userId("promoter-id")
+                .visitDay(day)
+                .status(VisitStatus.PLANNED)
+                .outletVisits(outlets)
+                .build();
     }
 
     @Test

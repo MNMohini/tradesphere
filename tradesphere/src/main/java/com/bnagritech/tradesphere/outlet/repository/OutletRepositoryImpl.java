@@ -31,6 +31,15 @@ public class OutletRepositoryImpl implements OutletRepositoryCustom {
 
     @Override
     public List<Outlet> search(OutletFilter f) {
+        return findOutlets(f, false);
+    }
+
+    @Override
+    public List<Outlet> searchSummaries(OutletFilter f) {
+        return findOutlets(f, true);
+    }
+
+    private List<Outlet> findOutlets(OutletFilter f, boolean summaryOnly) {
         List<Criteria> conditions = new ArrayList<>();
 
         // Visibility: ACTIVE outlets are visible to everyone; others only to the creator and managers
@@ -78,7 +87,20 @@ public class OutletRepositoryImpl implements OutletRepositoryCustom {
             query.addCriteria(new Criteria().andOperator(conditions));
         }
         query.with(Sort.by(Sort.Direction.ASC, "name")).limit(f.limit());
+        if (summaryOnly) {
+            // Lists never show these, and they grow with every status change and feedback entry
+            query.fields().exclude("statusHistory").exclude("feedbackAndStock");
+        }
 
+        return mongoTemplate.find(query, Outlet.class);
+    }
+
+    @Override
+    public List<Outlet> findIdAndOutletCodeOnly(Collection<String> ids, Collection<String> outletCodes) {
+        Query query = new Query(new Criteria().orOperator(
+                Criteria.where("_id").in(ids),
+                Criteria.where("outletCode").in(outletCodes)));
+        query.fields().include("outletCode");
         return mongoTemplate.find(query, Outlet.class);
     }
 

@@ -216,7 +216,7 @@ public class ProductServiceImpl implements ProductService {
 
     @Override
     public List<ProductSummaryResponse> getAllProducts() {
-        return productRepository.findAll()
+        return productRepository.findAllSummaries()
                 .stream()
                 .map(this::toSummary)
                 .toList();

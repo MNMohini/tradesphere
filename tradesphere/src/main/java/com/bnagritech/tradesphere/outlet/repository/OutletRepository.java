@@ -5,6 +5,7 @@ import com.bnagritech.tradesphere.common.enums.OutletStatus;
 import com.bnagritech.tradesphere.outlet.model.Outlet;
 import com.bnagritech.tradesphere.outlet.model.OutletAddress;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
@@ -30,4 +31,13 @@ public interface OutletRepository extends MongoRepository<Outlet, String>, Outle
     List<Outlet> findByBeatIdNotNull();
     /** A beat's outlet list holds Mongo ids or outlet codes, so both are matched. */
     List<Outlet> findByIdInOrOutletCodeIn(Collection<String> ids, Collection<String> outletCodes);
+
+    /** Every outlet for summary lists. The status history and feedback are left out (lists never show them). */
+    @Query(value = "{}", fields = "{ 'statusHistory': 0, 'feedbackAndStock': 0 }")
+    List<Outlet> findAllSummaries();
+
+    /** A beat's outlets with the given status, by name, for summary lists. Same rows as findByBeatIdAndStatusOrderByNameAsc. */
+    @Query(value = "{ 'beatId': ?0, 'status': ?1 }", fields = "{ 'statusHistory': 0, 'feedbackAndStock': 0 }",
+            sort = "{ 'name': 1 }")
+    List<Outlet> findSummariesByBeatIdAndStatus(String beatId, OutletStatus status);
 }

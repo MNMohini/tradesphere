@@ -3,6 +3,7 @@ package com.bnagritech.tradesphere.visit.repository;
 import com.bnagritech.tradesphere.common.enums.VisitStatus;
 import com.bnagritech.tradesphere.visit.model.Visit;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
@@ -34,6 +35,11 @@ public interface VisitRepository extends MongoRepository<Visit, String>, VisitRe
 
     /** A user's visits for one day, in the order they were created. */
     List<Visit> findByUserIdAndVisitDayOrderByCreatedAtAsc(String userId, String visitDay);
+
+    /** Same rows as findByUserIdAndVisitDayOrderByCreatedAtAsc, without the GPS track and status history. */
+    @Query(value = "{ 'userId': ?0, 'visitDay': ?1 }", fields = "{ 'trackPoints': 0, 'statusHistory': 0 }",
+            sort = "{ 'createdAt': 1 }")
+    List<Visit> findSummariesByUserIdAndVisitDay(String userId, String visitDay);
 
     /** Used by the nightly job: visits in a status whose day has passed. */
     List<Visit> findByStatusAndVisitDayLessThan(VisitStatus status, String visitDay);
