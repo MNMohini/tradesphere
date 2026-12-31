@@ -33,7 +33,7 @@ class OrderIndexMigrationTest {
         new OrderIndexMigration(mongoTemplate).run(null);
 
         ArgumentCaptor<IndexDefinition> captor = ArgumentCaptor.forClass(IndexDefinition.class);
-        verify(indexOperations).ensureIndex(captor.capture());
+        verify(indexOperations).createIndex(captor.capture());
         Document keys = captor.getValue().getIndexKeys();
         Document options = captor.getValue().getIndexOptions();
         assertEquals(-1, keys.get("orderDate"));
@@ -43,7 +43,7 @@ class OrderIndexMigrationTest {
     @Test
     void aFailedIndexCheckIsLoggedAndDoesNotStopStartup() {
         when(mongoTemplate.indexOps(Order.class)).thenReturn(indexOperations);
-        when(indexOperations.ensureIndex(any(IndexDefinition.class)))
+        when(indexOperations.createIndex(any(IndexDefinition.class)))
                 .thenThrow(new RuntimeException("index already exists with a different name"));
 
         assertDoesNotThrow(() -> new OrderIndexMigration(mongoTemplate).run(null));

@@ -27,7 +27,7 @@ public class OrderIndexMigration implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         try {
-            mongoTemplate.indexOps(Order.class).ensureIndex(
+            mongoTemplate.indexOps(Order.class).createIndex(
                     new Index().on("orderDate", Sort.Direction.DESC).named(ORDER_DATE_INDEX));
         } catch (RuntimeException ex) {
             log.warn("Could not ensure index {} on orders: {}", ORDER_DATE_INDEX, ex.getMessage());
